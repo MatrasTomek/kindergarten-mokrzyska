@@ -3,7 +3,10 @@ declare(strict_types=1);
 
 namespace App\Backup;
 
-/** Wynik BackupService::run(). Przy `done` niepusty $message oznacza nieudane powiadomienie e-mail. */
+/**
+ * Wynik BackupService::run(). Przy `done` niepusty $message oznacza nieudane powiadomienie e-mail.
+ * Przy `failed` $locked = true oznacza, że inna kopia jest w trakcie (blokada zajęta), a nie błąd samej kopii.
+ */
 final readonly class BackupResult
 {
     /**
@@ -18,6 +21,7 @@ final readonly class BackupResult
         public array $counts = [],
         public int $files = 0,
         public int $bytes = 0,
+        public bool $locked = false,
     ) {
     }
 
@@ -32,8 +36,8 @@ final readonly class BackupResult
         return new self('skipped', nextDue: $nextDue);
     }
 
-    public static function failed(string $message): self
+    public static function failed(string $message, bool $locked = false): self
     {
-        return new self('failed', message: $message);
+        return new self('failed', message: $message, locked: $locked);
     }
 }

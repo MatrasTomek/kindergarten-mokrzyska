@@ -86,5 +86,7 @@ final class Routes
         $a->put('/settings', [$s->themeController, 'putSettings']);
         $a->get('/decor', [$s->themeController, 'getDecor']);
         $a->put('/decor', [$s->themeController, 'putDecor']);
+        $a->get('/backup', [$s->backupController, 'status']);
+        $a->post('/backup', [$s->backupController, 'run']);
     }
 }

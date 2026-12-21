@@ -31,6 +31,7 @@ import { AuthService } from '../core/auth/auth.service';
           <a routerLink="/admin/tresci" routerLinkActive="active">Treści podstron</a>
           <a routerLink="/admin/motywy" routerLinkActive="active">Motywy</a>
           <a routerLink="/admin/uzytkownicy" routerLinkActive="active">Użytkownicy</a>
+          <a routerLink="/admin/kopia" routerLinkActive="active">Kopia zapasowa</a>
         }
       </nav>
       <main id="main" tabindex="-1"><router-outlet /></main>

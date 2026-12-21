@@ -24,6 +24,8 @@ Out of scope: incremental backups, off-site upload, restoring single documents, 
 | `BackupService` | Orchestration: dir checks, lock, schedule, stale `.part` cleanup, free-space estimate, write, verify, publish, rotation, notifications. |
 | `RestoreService` | Guards, validation (same `ArchiveValidator`), extraction of uploads, collection replace, session wipe, index rebuild. |
 | `Notifier`, `PhpMailNotifier`, `NullNotifier` | `mail()` with base64 UTF-8 subject; no e-mail when `BACKUP_NOTIFY_EMAIL` is empty. |
+| `BackupServiceFactory` | The single construction path for `BackupService`, shared by `bin/backup.php` and the admin endpoint: `BACKUP_DIR` (blank → `BackupDir::default`), `BACKUP_NOTIFY_EMAIL` (empty → `NullNotifier`, invalid → `RuntimeException`), the `<api root>/backups` open_basedir hint. |
+| `BackupController`, `BackupStatus` | `GET`/`POST /api/admin/backup` (see *Admin panel button* below); `BackupStatus` is the read-only view of `last-backup.json` plus the archive still on disk. |
 | `BackupDir` | Default backup dir next to the site folder (api root `/home/login/site/api` → `/home/login/site-backups`). |
 | `App\Support\MongoUriRedactor` | Removes credentials from any `mongodb://` / `mongodb+srv://` URI in messages (CLI output, e-mails); `message()` replaces Dotenv parse errors (which quote the raw env line) with a fixed text. Used by `backup.php`, `restore-backup.php` and `cleanup-uploads.php`. |
 
@@ -44,6 +46,55 @@ contention); none on skipped days. If sending fails, the cron output says so.
 `--confirm=<host(s)>/<db>` must match the target computed from `MONGO_URI`/`MONGO_DB` (never with credentials);
 `APP_ENV=prod` additionally needs `--production`; the whole archive is validated before any write; uploads are
 extracted first (local disk) into an empty or new directory with `xb` (no overwrite, no symlink following, no `..`).
+
+## Admin panel button
+
+Added after the cron release: an admin-only page `/admin/kopia` („Kopia zapasowa”, nav link after „Użytkownicy”)
+with the backup status and a „Zrób kopię teraz” button. It runs exactly the cron backup, with `force: true`.
+
+**Endpoints** (inside the existing admin group in `Routes::adminRoutes`, i.e. `AuthMiddleware` + `RoleMiddleware('admin')`;
+anonymous → 401, role `user` → 403 before the controller is reached):
+
+- `GET /api/admin/backup` → `{"lastBackupAt": ISO-8601|null, "archive": {"name", "sizeBytes"}|null, "nextDueAt": ISO-8601|null}`
+  (ATOM, Europe/Warsaw offset). The archive is reported only if the name in `last-backup.json` matches
+  `^backup-YYYY-MM-DD\.tar$` and the file still exists, so a tampered state file cannot point outside the dir.
+- `POST /api/admin/backup` → `ignore_user_abort(true)`, `@set_time_limit(0)`, `BackupService::run(force: true)`.
+  200 `{"status": "done", "archive": {"name", "sizeBytes"}, "files", "mailSent"}`; lock held → 409 `BACKUP_RUNNING`;
+  any other failure (including an invalid `BACKUP_NOTIFY_EMAIL`) → 500 `BACKUP_FAILED` with the Polish `BackupResult`
+  message. Both errors use the standard `ApiException` JSON shape.
+
+**Decisions:**
+
+- **Synchronous POST.** Simplest, reuses login and roles, and the owner sees the result at once. Rejected: a secret URL
+  without login (token in history and logs, anyone with it can fill the disk) and a flag picked up by the next cron run
+  (the owner wants the backup now; can be added later if web timeouts happen in practice).
+- **One factory for CLI and web.** `BACKUP_DIR`/`BACKUP_NOTIFY_EMAIL` and the default dir must resolve identically, or
+  the button and the cron would write to different places. `public/index.php` passes `$_ENV + $_SERVER` and the same
+  root used for `EnvFile::load`. The service is built lazily per request, so a bad `BACKUP_NOTIFY_EMAIL` breaks only
+  this endpoint, not the rest of the API.
+- **Lock contention is a flag, not message matching.** `BackupResult::$locked` is set only on the `flock` `LOCK_NB`
+  failure; the controller maps it to 409.
+- **Paths hidden in HTTP responses.** `BackupResult` messages are written for cron and contain absolute server paths.
+  The controller replaces the backup dir, `UPLOAD_DIR` and the API root with `[katalog kopii]`, `[katalog uploads]`,
+  `[folder api]` (`strtr`, longest match first; only absolute paths). The MongoDB URI is already redacted by
+  `BackupService`. No archive download over HTTP — it holds password hashes and stays FileZilla-only.
+- **`mailSent`** is true only when an address is configured and `mail()` accepted the message (a `done` result with a
+  message means the e-mail failed).
+- **Frontend error mapping** (`backup-admin.page.ts`): 409 → fixed "already running" text; status 0/502/503/504 and a
+  500 **without** the API JSON body (PHP killed by the hosting time limit returns an HTML 500) → a timeout text pointing
+  to e-mail, FileZilla and the cron `--force` fallback; a 500 with the API message → that message. Progress and success
+  are in a `role="status"` region present from the first render; errors use `role="alert"`; focus returns to the button
+  after the run.
+
+**Limits:**
+
+- OVH web requests have a shorter, unknown time limit than cron; `set_time_limit(0)` may be ignored. A killed run
+  leaves only a `.part` (cleaned by the next run); the previous archive and `last-backup.json` stay, because rotation
+  and the state write happen only after verification. The runbook points to the one-off cron with `--force`.
+- A manual backup writes `last-backup.json`, so it shifts the 14-day schedule, and it replaces the single archive.
+- A click while another backup holds the lock returns 409 but still sends the existing "Kopia zapasowa NIEUDANA" e-mail
+  (cron relies on e-mail for every failure). Documented in the runbook; could later be skipped when `locked` is true.
+- There is no client-side HTTP timeout; the browser or the OVH proxy decides when the request fails.
 
 ## Key decisions
 
@@ -118,6 +169,8 @@ Final whole-branch review:
 docker compose up -d mongo
 docker compose run --rm php vendor/bin/phpunit                          # full suite
 docker compose run --rm php vendor/bin/phpunit --filter BackupServiceTest
+docker compose run --rm php vendor/bin/phpunit --filter 'BackupAdminTest|BackupServiceFactoryTest'
+(cd frontend && npx ng test --watch=false)                              # includes backup-admin.page.spec.ts
 node --test scripts/verify-package.test.mjs
 ```
 

@@ -35,7 +35,8 @@ abstract class ApiTestCase extends TestCase
         $this->db = Database::connect($this->config);
         $this->db->drop();
         $this->db->ensureIndexes();
-        $this->app = AppFactory::create($this->config, $this->db, $this->clock);
+        // Bez BACKUP_*: kopie testuje BackupAdminTest z własnym katalogiem tymczasowym.
+        $this->app = AppFactory::create($this->config, $this->db, $this->clock, dirname(__DIR__), []);
     }
 
     protected function tearDown(): void

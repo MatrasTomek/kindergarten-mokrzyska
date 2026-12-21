@@ -10,10 +10,14 @@ use Slim\Factory\AppFactory as SlimAppFactory;
 
 final class AppFactory
 {
-    public static function create(Config $config, Database $db, Clock $clock): App
+    /**
+     * @param string $apiRoot folder api/ na serwerze (lokalnie backend/)
+     * @param array<string, mixed> $env zmienne konfiguracji ($_ENV + $_SERVER)
+     */
+    public static function create(Config $config, Database $db, Clock $clock, string $apiRoot, array $env): App
     {
         $app = SlimAppFactory::create();
-        $services = new Services($config, $db, $clock);
+        $services = new Services($config, $db, $clock, $apiRoot, $env);
         $app->addBodyParsingMiddleware();
         $app->addRoutingMiddleware();
         Routes::register($app, $services);

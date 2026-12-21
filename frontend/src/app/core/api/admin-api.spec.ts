@@ -20,4 +20,17 @@ describe('AdminApi', () => {
     expect(req.request.reportProgress).toBe(true);
     http.verify();
   });
+
+  it('reads backup status and starts a backup with POST', () => {
+    TestBed.configureTestingModule({ providers: [provideHttpClient(), provideHttpClientTesting()] });
+    const api = TestBed.inject(AdminApi);
+    const http = TestBed.inject(HttpTestingController);
+
+    api.backupStatus().subscribe();
+    expect(http.expectOne('/api/admin/backup').request.method).toBe('GET');
+    api.runBackup().subscribe();
+    const req = http.expectOne('/api/admin/backup');
+    expect(req.request.method).toBe('POST');
+    http.verify();
+  });
 });
