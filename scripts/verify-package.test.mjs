@@ -44,6 +44,7 @@ const UPLOADS_HTACCESS = [
   '  Require all granted',
   '</FilesMatch>',
 ].join('\n');
+const BACKUPS_HTACCESS = 'Options -Indexes\nRequire all denied\n';
 
 /** Minimalna poprawna paczka; `overrides`: ścieżka → treść (null = nie twórz). */
 function makePackage(overrides = {}) {
@@ -59,6 +60,7 @@ function makePackage(overrides = {}) {
     'api/.user.ini': 'upload_max_filesize=12M\npost_max_size=13M\n',
     'api/.env.example': 'APP_ENV=dev',
     'uploads/.htaccess': UPLOADS_HTACCESS,
+    'api/backups/.htaccess': BACKUPS_HTACCESS,
     'robots.txt': 'User-agent: *\nSitemap: https://przedszkolemokrzyska.pl/sitemap.xml\n',
     ...Object.fromEntries(PRERENDERED_ROUTES.map((r) => [`${r}/index.html`, '<html></html>'])),
     ...overrides,
@@ -91,6 +93,8 @@ test('lista prerenderowanych tras zawiera kluczowe strony', () => {
 const API_CHECK = 'api/.htaccess: tylko HTTPS, Authorization, front controller, blokada .env';
 const UPLOADS_CHECK = 'uploads/.htaccess: deny-all poza jpg/webp/pdf, typy MIME';
 const FORBIDDEN_CHECK = 'brak .git, node_modules, plików Dockera, katalogów tests';
+const BACKUPS_CHECK = 'api/backups/.htaccess: Require all denied (archiwa z hashami haseł)';
+const NO_BACKUPS_CHECK = 'brak kopii zapasowych (backup-*.tar, *.part, last-backup.json)';
 
 const cases = [
   ['brak index.csr.html', { 'index.csr.html': null }, 'index.csr.html'],
@@ -130,6 +134,17 @@ const cases = [
   ['uploads bez deny-all', { 'uploads/.htaccess': UPLOADS_HTACCESS.replace(/^Require all denied$/m, '') }, UPLOADS_CHECK],
   ['uploads bez typu webp', { 'uploads/.htaccess': UPLOADS_HTACCESS.replace('AddType image/webp .webp', '') }, UPLOADS_CHECK],
   ['uploads z szerszą allowlistą', { 'uploads/.htaccess': UPLOADS_HTACCESS.replace('jpe?g|webp|pdf', 'jpe?g|webp|pdf|php') }, UPLOADS_CHECK],
+  ['brak api/backups/.htaccess', { 'api/backups/.htaccess': null }, BACKUPS_CHECK],
+  ['api/backups bez deny-all', { 'api/backups/.htaccess': 'Options -Indexes\n' }, BACKUPS_CHECK],
+  ['api/backups z deny-all w komentarzu', { 'api/backups/.htaccess': 'Options -Indexes\n# Require all denied\n' }, BACKUPS_CHECK],
+  ['api/backups z Require all granted', { 'api/backups/.htaccess': `${BACKUPS_HTACCESS}Require all granted\n` }, BACKUPS_CHECK],
+  ['archiwum kopii w api/backups', { 'api/backups/backup-2026-12-21.tar': 'x' }, NO_BACKUPS_CHECK],
+  ['archiwum kopii w katalogu głównym', { 'backup-2026-12-21.tar': 'x' }, NO_BACKUPS_CHECK],
+  ['niedokończone archiwum kopii', { 'api/backup-2026-12-21.tar.part': 'x' }, NO_BACKUPS_CHECK],
+  ['stan kopii last-backup.json', { 'api/backups/last-backup.json': '{}' }, NO_BACKUPS_CHECK],
+  ['niedokończony stan kopii last-backup.json.tmp', { 'api/backups/last-backup.json.tmp': '{}' }, NO_BACKUPS_CHECK],
+  ['plik roboczy eksportu bazy db-export.part', { 'api/backups/db-export.part': '{"_id":1}' }, NO_BACKUPS_CHECK],
+  ['dowolny plik *.part w paczce', { 'uploads/zdjecie.webp.part': 'x' }, NO_BACKUPS_CHECK],
   ['katalog .git', { '.git/HEAD': 'ref' }, FORBIDDEN_CHECK],
   ['node_modules', { 'node_modules/x/index.js': '' }, FORBIDDEN_CHECK],
   ['Dockerfile w api', { 'api/docker/Dockerfile': 'FROM php' }, FORBIDDEN_CHECK],

@@ -88,7 +88,8 @@ Hosting współdzielony OVH (bez SSH i Node) — paczkę buduje się lokalnie i 
    ```
    **Nigdy nie używaj `--fresh` z produkcyjną bazą.** Po seedzie usuń swoje IP z Atlasa i plik `.env.prod`.
 7. **Cron** w panelu OVH: skrypt `<folder>/api/bin/cleanup-uploads.php`, PHP 8.4, codziennie w nocy.
-8. **Kontrola**: `https://<domena>/api/health` → `{"status":"ok"}`, logowanie w `/admin`, dalej [lista kontrolna](docs/deploy.md#lista-kontrolna-po-wdrożeniu).
+8. **Kopie zapasowe**: drugi cron `<folder>/api/bin/backup.php` (PHP 8.4, codziennie, o innej godzinie) i `BACKUP_NOTIFY_EMAIL` w `.env` — szczegóły niżej.
+9. **Kontrola**: `https://<domena>/api/health` → `{"status":"ok"}`, logowanie w `/admin`, dalej [lista kontrolna](docs/deploy.md#lista-kontrolna-po-wdrożeniu).
 
 ### Aktualizacja
 
@@ -96,3 +97,7 @@ Hosting współdzielony OVH (bez SSH i Node) — paczkę buduje się lokalnie i 
 2. Wgraj zawartość `deploy/` do `/<folder>` z nadpisaniem — **nie ruszaj** `api/.env` ani zawartości `uploads/`. Starych plików `.js`/`.css` nie usuwaj od razu (dopiero po ok. tygodniu).
 3. Jeśli wydanie dodaje indeksy lub dane startowe, uruchom ponownie seed z kroku 6 (bez `--fresh`, bez parametrów admina).
 4. Sprawdź `https://<domena>/api/health` i logowanie w `/admin`.
+
+### Kopie zapasowe
+
+Cron `bin/backup.php` (uruchamiany codziennie) co ok. 14 dni zapisuje jedno archiwum `backup-RRRR-MM-DD.tar` (cała baza + `uploads/`) w `/<folder>-backups` obok folderu strony (albo w `BACKUP_DIR`), zostawia na serwerze tylko najnowsze i wysyła e-mail na `BACKUP_NOTIFY_EMAIL`. Archiwum pobierasz FileZillą na dysk sieciowy; zawiera hashe haseł, więc nie trzymaj jego kopii w `/<folder>` (poza chronionym `api/backups/`) ani w repozytorium. Przywracanie (`bin/restore-backup.php`, lokalnie w Dockerze, domyślnie tylko próba na sucho) i konfiguracja: [docs/deploy.md → Kopie zapasowe](docs/deploy.md#kopie-zapasowe).

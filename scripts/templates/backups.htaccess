@@ -1,0 +1,5 @@
+# Katalog na kopie zapasowe (BACKUP_DIR=<folder>/api/backups), gdy OVH nie pozwala zapisać ich poza folderem strony.
+# Archiwa zawierają hashe haseł użytkowników — serwer WWW nie może ich wydać pod żadnym adresem.
+# Pobieranie wyłącznie FileZillą (FTP/SFTP nie podlega regułom .htaccess).
+Options -Indexes
+Require all denied

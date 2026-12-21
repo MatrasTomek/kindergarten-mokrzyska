@@ -57,6 +57,9 @@ cpSync(join(root, 'backend/public/index.php'), join(api, 'index.php'));
 cpSync(join(root, 'backend/.env.example'), join(api, '.env.example'));
 writeFileSync(join(api, '.htaccess'), tpl('api.htaccess'));
 writeFileSync(join(api, '.user.ini'), tpl('api.user.ini'));
+// Katalog na kopie zapasowe, gdy open_basedir nie pozwala na domyślny <folder>-backups poza WWW (docs/deploy.md, „Kopie zapasowe”).
+mkdirSync(join(api, 'backups'));
+writeFileSync(join(api, 'backups/.htaccess'), tpl('backups.htaccess'));
 
 console.log('3/5 Composer --no-dev (w kontenerze, katalog repo zamontowany jako /app)');
 // W kontenerze (root), bo na Linuksie vendor/ należy do roota i Node nie mógłby go przyciąć ani później usunąć:
@@ -78,6 +81,6 @@ writeFileSync(join(out, 'uploads/.htaccess'), tpl('uploads.htaccess'));
 normalizeModes(out);
 
 console.log('5/5 Smoke check paczki');
-if (!printResults(verifyPackage(out))) fail('paczka niekompletna lub zawiera plik .env — NIE wgrywaj jej.');
+if (!printResults(verifyPackage(out))) fail('paczka niekompletna albo zawiera plik .env lub kopię zapasową — NIE wgrywaj jej.');
 
-console.log(`\nGotowe: ${out}\nFallback SPA: ${fallback}\nNIE nadpisuj na serwerze: api/.env oraz zawartości uploads/.`);
+console.log(`\nGotowe: ${out}\nFallback SPA: ${fallback}\nNIE nadpisuj na serwerze: api/.env oraz zawartości uploads/ i api/backups/.`);
