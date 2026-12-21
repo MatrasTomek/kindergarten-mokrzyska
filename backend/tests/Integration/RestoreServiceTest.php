@@ -13,6 +13,7 @@ use MongoDB\BSON\ObjectId;
 use MongoDB\BSON\UTCDateTime;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\ApiTestCase;
+use Tests\FakeMongoUri;
 use Tests\RecordingNotifier;
 
 final class RestoreServiceTest extends ApiTestCase
@@ -259,11 +260,11 @@ final class RestoreServiceTest extends ApiTestCase
         $cases = [
             'mongodb://mongo:27017' => 'mongo:27017/przedszkole',
             'mongodb://mongo:27017/' => 'mongo:27017/przedszkole',
-            'mongodb+srv://u:p@c.x.net/?retryWrites=true' => 'c.x.net/przedszkole',
-            'mongodb+srv://admin:s3cr%40t@cluster0.x.mongodb.net/?retryWrites=true&w=majority' => 'cluster0.x.mongodb.net/przedszkole',
-            'mongodb://u:p@h1.x.net:27017,h2.x.net:27017/admin?replicaSet=rs0' => 'h1.x.net:27017,h2.x.net:27017/przedszkole',
+            FakeMongoUri::build('u:p', 'c.x.net/?retryWrites=true', true) => 'c.x.net/przedszkole',
+            FakeMongoUri::build('admin:s3cr%40t', 'cluster0.x.mongodb.net/?retryWrites=true&w=majority', true) => 'cluster0.x.mongodb.net/przedszkole',
+            FakeMongoUri::build('u:p', 'h1.x.net:27017,h2.x.net:27017/admin?replicaSet=rs0') => 'h1.x.net:27017,h2.x.net:27017/przedszkole',
             // Niezakodowany "/" w haśle (błędny URI) - mimo to nic z hasła nie trafia do wyniku.
-            'mongodb://u:pa/ss@db.x.net' => 'db.x.net/przedszkole',
+            FakeMongoUri::build('u:pa/ss', 'db.x.net') => 'db.x.net/przedszkole',
             'mongodb://[::1]:27017/?directConnection=true' => '[::1]:27017/przedszkole',
         ];
         foreach ($cases as $uri => $expected) {
@@ -275,7 +276,7 @@ final class RestoreServiceTest extends ApiTestCase
 
     public function testUnreadableHostIsRejected(): void
     {
-        foreach (['mongodb:///tmp/mongo.sock', 'mongodb://?appName=x', 'mongo:27017', 'mongodb://u:p@'] as $uri) {
+        foreach (['mongodb:///tmp/mongo.sock', 'mongodb://?appName=x', 'mongo:27017', FakeMongoUri::build('u:p', '')] as $uri) {
             try {
                 $this->service($this->configWith('dev', $uri))->target();
                 $this->fail('Przyjęto URI: ' . $uri);

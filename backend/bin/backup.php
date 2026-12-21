@@ -26,7 +26,7 @@ try {
     $service = new App\Backup\BackupService($db, $config->uploadDir, $backupDir, new App\Support\SystemClock(), $notifier, $root . '/backups');
 } catch (Throwable $e) {
     // STDERR trafia w raporcie crona OVH do e-maila - bez danych logowania do bazy.
-    fwrite(STDERR, 'Kopia zapasowa NIEUDANA: ' . App\Support\MongoUriRedactor::redact($e->getMessage(), (string) ($env['MONGO_URI'] ?? '')) . "\n");
+    fwrite(STDERR, 'Kopia zapasowa NIEUDANA: ' . App\Support\MongoUriRedactor::message($e, (string) ($env['MONGO_URI'] ?? '')) . "\n");
     exit(1);
 }
 

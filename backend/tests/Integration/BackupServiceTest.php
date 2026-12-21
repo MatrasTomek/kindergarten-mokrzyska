@@ -13,6 +13,7 @@ use App\Backup\TarReader;
 use MongoDB\BSON\ObjectId;
 use MongoDB\Client;
 use Tests\ApiTestCase;
+use Tests\FakeMongoUri;
 use Tests\RecordingNotifier;
 
 final class BackupServiceTest extends ApiTestCase
@@ -312,7 +313,7 @@ final class BackupServiceTest extends ApiTestCase
     public function testFailureMessageAndMailNeverContainMongoCredentials(): void
     {
         // Komunikat błędu z adresem bazy z hasłem (np. z wyjątku sterownika) - tu podany przez ścieżkę katalogu.
-        $service = new BackupService($this->db, $this->tmp . '/mongodb://admin:Tajne123@db.x.net', $this->backupDir, $this->clock, $this->notifier);
+        $service = new BackupService($this->db, $this->tmp . '/' . FakeMongoUri::build('admin:Tajne123', 'db.x.net'), $this->backupDir, $this->clock, $this->notifier);
 
         $result = $service->run(true);
 
