@@ -5,3 +5,6 @@
 .phpunit.result.cache
 .env.*
 !.env.example
+# Przywracanie kopii (bin/restore-backup.php): rozpakowane pliki i archiwa z hashami haseł nie trafiają do repo
+/restore-uploads/
+backup-*.tar

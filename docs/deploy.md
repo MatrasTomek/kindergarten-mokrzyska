@@ -41,8 +41,8 @@ Skrypt: buduje front (prerender), kopiuje backend (`src/`, `bin/`, `index.php`, 
 plików (644/755), usuwa z `vendor/` testy i dokumentację paczek (~6 MB mniej do wgrania) i na końcu uruchamia
 **smoke check** (`scripts/verify-package.mjs`). Jeśli którekolwiek sprawdzenie nie przejdzie (brak `index.csr.html`,
 prerenderu tras, `vendor/`, kluczowych reguł w `/.htaccess` (fallback SPA, 404 dla brakujących plików statycznych),
-`api/.htaccess` i `uploads/.htaccess`, obecność `admin/`, **dowolnego
-pliku `.env`**, `.git`, `node_modules`, plików Dockera lub katalogów `tests`), skrypt kończy się błędem — takiej paczki nie wgrywaj. Sprawdzenie można powtórzyć ręcznie:
+`api/.htaccess`, `uploads/.htaccess` i `api/backups/.htaccess`, obecność `admin/`, **dowolnego
+pliku `.env`**, kopii zapasowych i ich plików roboczych (`backup-*.tar`, `*.part`, `last-backup.json`), `.git`, `node_modules`, plików Dockera lub katalogów `tests`), skrypt kończy się błędem — takiej paczki nie wgrywaj. Sprawdzenie można powtórzyć ręcznie:
 `node scripts/verify-package.mjs`. Testy skryptu: `node --test scripts/verify-package.test.mjs`.
 
 Zawartość paczki:
@@ -57,6 +57,7 @@ deploy/
   aktualnosci/index.html, grupy/index.html, …   prerenderowane podstrony
   *.js, *.css, media/
   api/               backend: index.php, src/, bin/, vendor/, .htaccess, .user.ini, .env.example
+  api/backups/.htaccess  blokada całego katalogu (zapasowe miejsce na kopie, patrz Kopie zapasowe)
   uploads/.htaccess  serwuje tylko .jpg/.webp/.pdf (jawne typy MIME), bez skryptów i listowania
 ```
 
@@ -79,7 +80,7 @@ deploy/
    ```
 5. **Paczka**: `node scripts/package.mjs` → w FileZilli przeciągnij **zawartość** `deploy/` do `/<folder>`.
    Włącz pokazywanie plików ukrytych (*Serwer → Wymuś pokazywanie ukrytych plików*) — `.htaccess`, `.ovhconfig`,
-   `api/.htaccess`, `api/.user.ini`, `uploads/.htaccess` muszą trafić na serwer.
+   `api/.htaccess`, `api/.user.ini`, `uploads/.htaccess`, `api/backups/.htaccess` muszą trafić na serwer.
 6. **Konfiguracja**: na serwerze skopiuj `api/.env.example` → `api/.env` (w FileZilli: pobierz, zmień, wgraj jako `.env`)
    i uzupełnij (plik edytuj w Notatniku/VS Code jako UTF-8, bez BOM):
    ```dotenv
@@ -97,7 +98,7 @@ deploy/
    nadrzędnego `/` (obok `/<folder>`) pod nazwą `<folder>.env`. Dopiero gdy go nie ma, czytany jest `api/.env`
    (chroniony przez `api/.htaccess`: `/api/.env` → 403). Jeśli po wgraniu pliku poza WWW API zwraca 500 z błędem
    konfiguracji, hosting nie pozwala PHP czytać poza folderem strony (`open_basedir`) — wtedy użyj `api/.env`.
-   Nie trzymaj obu naraz (łatwo zmienić nie ten plik). Ten sam plik czyta cron (`bin/cleanup-uploads.php`).
+   Nie trzymaj obu naraz (łatwo zmienić nie ten plik). Ten sam plik czytają crony (`bin/cleanup-uploads.php`, `bin/backup.php`).
    **Po wgraniu usuń lokalną kopię** pobranego/edytowanego `.env` (np. z katalogu Pobrane i z lokalnego panelu FileZilli) —
    to plik z hasłem do bazy i sekretem JWT.
 7. **Uprawnienia zapisu `uploads/`**: w FileZilli kliknij prawym na `/<folder>/uploads` → *Atrybuty pliku…* → ustaw
@@ -135,13 +136,18 @@ deploy/
    wyniku **usuń to zadanie**. Lokalnie tego nie sprawdzisz — skrypt przegląda katalog `UPLOAD_DIR` na serwerze.
    Jeśli formularz cron OVH nie przyjmuje argumentów, pomiń `--dry-run` i uruchom zwykły cron — skrypt sam odmówi
    pracy na pustej bazie (patrz wyżej).
-10. **Kontrola po wdrożeniu** — patrz [lista kontrolna](#lista-kontrolna-po-wdrożeniu). Przejdź ją w całości.
+10. **Kopie zapasowe**: ustaw cron kopii i zrób pierwszą kopię — patrz [Kopie zapasowe](#kopie-zapasowe)
+    (podpunkty *Konfiguracja* i *Pierwsze uruchomienie*).
+11. **Kontrola po wdrożeniu** — patrz [lista kontrolna](#lista-kontrolna-po-wdrożeniu). Przejdź ją w całości.
 
 ## Aktualizacja
 
 1. `node scripts/package.mjs` (musi zakończyć się „Smoke check: wszystkie … sprawdzeń OK”).
 2. W FileZilli wgraj zawartość `deploy/` do `/<folder>` z nadpisaniem.
-   - **Nie nadpisuj/nie usuwaj**: `api/.env` (albo `<folder>.env` poza WWW), zawartości `uploads/` (paczka zawiera tylko `uploads/.htaccess`).
+   - **Nie nadpisuj/nie usuwaj**: `api/.env` (albo `<folder>.env` poza WWW), zawartości `uploads/` (paczka zawiera tylko `uploads/.htaccess`)
+     ani kopii zapasowych: `/<folder>-backups` albo zawartości `api/backups/` (paczka zawiera tylko `api/backups/.htaccess`).
+   - Jeśli kopie zapasowe nie są jeszcze skonfigurowane (pierwsze wydanie z `bin/backup.php`), po wgraniu wykonaj
+     [Kopie zapasowe](#kopie-zapasowe) — *Konfiguracja* i *Pierwsze uruchomienie*.
    - Po zmianie `composer.lock` wgraj `api/vendor/` w całości.
    - **Starych plików JS/CSS (z hashem w nazwie, np. `chunk-AB12CD34.js`) nie usuwaj od razu.** Karty przeglądarki
      otwarte przed aktualizacją (np. panel z rozpoczętym wpisem) dociągają je przy przejściu na kolejną podstronę.
@@ -161,6 +167,9 @@ deploy/
 2. **Blokady** (każde → 403): `/api/.env`, `/api/.user.ini`, `/api/composer.json`, `/api/vendor/autoload.php`,
    `/api/src/Config.php`, `/uploads/` (brak listowania), `/uploads/test.php`, `/uploads/.htaccess`;
    `http://<domena>/api/health` (bez HTTPS) → 403 — API odpowiada wyłącznie po HTTPS.
+   Kopie zapasowe (403 lub 404, **nigdy** 200 ani pobranie pliku): `https://<domena>/api/backups/`,
+   `https://<domena>/api/backups/last-backup.json`, a jeśli kopie trafiają do `api/backups/` — także
+   `https://<domena>/api/backups/backup-RRRR-MM-DD.tar` z nazwą aktualnego archiwum.
    Przy `.env` poza WWW sprawdź też, że `/api/.env` → 403/404 (nie ma tam pliku) i że API działa (punkt 1).
 3. **HTTPS i trasy**:
    - `curl -I http://<domena>/aktualnosci` → `301` na `https://…/aktualnosci` (jedno przekierowanie, bez pętli),
@@ -215,11 +224,179 @@ deploy/
    zmienić backend tak, by ufał temu nagłówkowi tylko od znanych adresów proxy OVH. Do tego czasu blokada mija po 15 min.
 9. **Cron**: w panelu OVH sprawdź log pierwszego uruchomienia `cleanup-uploads.php` (na pustej bazie z plikami spodziewany
    jest opisany wyżej komunikat odmowy — to nie awaria).
+10. **Kopia zapasowa**: przyszedł e-mail „Kopia zapasowa gotowa – …”, a w katalogu kopii jest jeden plik
+    `backup-RRRR-MM-DD.tar` i `last-backup.json` (patrz [Kopie zapasowe](#kopie-zapasowe), *Pierwsze uruchomienie*).
+
+## Kopie zapasowe
+
+Cron na OVH co ok. **14 dni** tworzy jedno archiwum `backup-RRRR-MM-DD.tar` z całą bazą (kolekcje `posts`,
+`content_items`, `groups`, `themes`, `settings`, `users`) i pełnym katalogiem `uploads/`. Na serwerze zostaje zawsze
+**tylko najnowsze** archiwum; po każdej kopii przychodzi e-mail. Kopia służy do odtworzenia **całej** strony po awarii
+(utrata bazy lub plików) — nie do przywracania pojedynczych usuniętych wpisów. Sesje i licznik nieudanych logowań nie są
+kopiowane.
+
+**Archiwum zawiera hashe haseł użytkowników.** Nie może leżeć w miejscu dostępnym przez WWW (`/<folder>` poza
+`api/backups/`), nie wysyłaj go e-mailem, nie wrzucaj do repozytorium i nie zostawiaj kopii w katalogu Pobrane.
+
+### Gdzie są archiwa
+
+- **Domyślnie** (gdy `BACKUP_DIR` nie jest ustawione): `/home/<login-ovh>/<folder>-backups` — katalog **obok** folderu
+  strony, którego serwer WWW w ogóle nie serwuje. W FileZilli: `/<folder>-backups` (w katalogu głównym `/`, obok
+  `/<folder>`). Skrypt sam go tworzy przy pierwszej kopii.
+- **Gdy OVH nie pozwala PHP zapisywać poza folderem strony** (`open_basedir`, jak przy `.env` w kroku 6), pierwsza próba
+  kończy się e-mailem „Kopia zapasowa NIEUDANA – …” z błędem „Nie można utworzyć katalogu kopii … Ustaw w .env
+  BACKUP_DIR=/home/…/api/backups” — skrypt podaje tam dokładną ścieżkę dla Twojego hostingu. Dopisz do `.env` właśnie
+  tę linię (**pełna** ścieżka od `/home/…`):
+  ```dotenv
+  BACKUP_DIR=/home/<login-ovh>/<folder>/api/backups
+  ```
+  Ścieżka względna (np. `api/backups`) jest odrzucana błędem „BACKUP_DIR musi być ścieżką bezwzględną” — cron nie
+  gwarantuje, z jakiego katalogu uruchamia skrypt.
+  Ten katalog jest w paczce razem z `api/backups/.htaccess` (`Require all denied`), który blokuje do niego dostęp przez
+  WWW (sprawdzasz to w punkcie 2 [listy kontrolnej](#lista-kontrolna-po-wdrożeniu)). Nie wskazuj innego katalogu
+  w `/<folder>`.
+
+Oprócz archiwum w katalogu kopii są `last-backup.json` (data ostatniej udanej kopii — **nie usuwaj go**) i pusty plik
+`.lock`. Plik `*.part` to kopia w trakcie albo przerwana; skrypt sam go usuwa przy następnym uruchomieniu.
+
+### Konfiguracja
+
+1. **`.env` na serwerze** (ten sam plik co w kroku 6 — `<folder>.env` poza WWW albo `api/.env`) — dopisz:
+   ```dotenv
+   BACKUP_NOTIFY_EMAIL=dyrektor@example.com
+   # tylko gdy domyślny katalog nie działa (patrz wyżej):
+   # BACKUP_DIR=/home/<login-ovh>/<folder>/api/backups
+   ```
+   Wpisz prawdziwy adres, na który mają przychodzić powiadomienia (tylko w `.env` na serwerze — nigdy w repozytorium).
+   Bez `BACKUP_NOTIFY_EMAIL` kopia powstaje, ale nikt nie dostaje e-maila. Przy niepoprawnym adresie skrypt kończy się
+   błędem „BACKUP_NOTIFY_EMAIL nie jest poprawnym adresem e-mail.” przy **każdym** uruchomieniu — widać to tylko
+   w raporcie/logu crona (e-maila nie da się wysłać).
+2. **Cron**: panel OVH → Hosting → *Zadania Cron* → dodaj: skrypt `<folder>/api/bin/backup.php`, język **PHP 8.4**,
+   **codziennie**, o innej godzinie niż `cleanup-uploads.php` (np. cleanup o 1:00, kopia o 3:00 — żeby oba skrypty
+   nie obciążały dysku naraz), włącz wysyłanie raportu e-mailem. Panel nie pozwala ustawić „co 14 dni”, dlatego
+   cron działa codziennie, a skrypt sam decyduje: kopię robi dopiero, gdy od ostatniej udanej minęło co najmniej
+   **13 dni i 12 godzin** (zapas na cron uruchomiony kilka minut wcześniej). W pozostałe dni tylko wypisuje
+   „Kopia nie jest jeszcze potrzebna, następna od RRRR-MM-DD GG:MM.” i nie wysyła e-maila.
+
+### Pierwsze uruchomienie
+
+Bez `last-backup.json` pierwsza kopia powstanie przy najbliższym nocnym uruchomieniu crona. Żeby sprawdzić wszystko od
+razu, dodaj **jednorazowe** zadanie Cron z tym samym skryptem i parametrem `--force` (pomija sprawdzanie terminu — tak samo
+jak `--dry-run` przy `cleanup-uploads.php` w kroku 9), ustaw najbliższą godzinę, włącz raport e-mailem.
+Po uruchomieniu **usuń to zadanie** — `--force` nie może zostać w codziennym cronie (robiłby kopię co noc).
+
+Sprawdź:
+
+- e-mail „Kopia zapasowa gotowa – RRRR-MM-DD” z nazwą pliku, rozmiarem, liczbą dokumentów w kolekcjach i plików z uploads.
+  E-mail nie ma ustawionego nadawcy — OVH wstawia domyślny adres hostingu, więc **przy pierwszej kopii zajrzyj do spamu**
+  i oznacz wiadomość jako „to nie spam” (albo dodaj nadawcę do kontaktów),
+- w FileZilli w katalogu kopii (`/<folder>-backups` albo `/<folder>/api/backups`) plik `backup-RRRR-MM-DD.tar`
+  i `last-backup.json`,
+- raport/log zadania w panelu OVH: linia „Kopia zapasowa gotowa: … (plików z uploads: N).” i czas trwania. Przy dużym
+  `uploads/` cron może przekroczyć limit czasu OVH — wtedy nie ma ani archiwum, ani e-maila (patrz *Gdy coś nie działa*).
+
+### Co 14 dni: pobranie kopii
+
+1. Przychodzi e-mail „Kopia zapasowa gotowa – RRRR-MM-DD”.
+2. W FileZilli pobierz `backup-RRRR-MM-DD.tar` z katalogu kopii i przenieś na dysk sieciowy. Porównaj rozmiar pliku
+   z rozmiarem z e-maila — e-mail podaje MB (1 MB = 1 048 576 bajtów, zaokrąglone do 0,1), a FileZilla zwykle bajty
+   albo inne zaokrąglenie, więc wystarczy zgodność w przybliżeniu; podejrzany jest dopiero plik wyraźnie mniejszy.
+3. Plik na serwerze możesz potem usunąć (oszczędza miejsce na hostingu) — następna kopia i tak powstanie dopiero po
+   14 dniach, bo termin liczony jest z `last-backup.json`, a nie z obecności archiwum. `last-backup.json` zostaw.
+   Jeśli pliku nie usuniesz, następna kopia sama zastąpi poprzednią (stara znika dopiero, gdy nowa jest sprawdzona).
+4. Usuń pobraną kopię z katalogu Pobrane i z lokalnego panelu FileZilli (zostaje tylko na dysku sieciowym).
+
+Archiwum to zwykły, nieskompresowany `.tar` (zdjęcia i PDF-y są już skompresowane): `db/<kolekcja>.json` (baza),
+`uploads/…` (pliki) i `manifest.json`. Można je podejrzeć np. w 7-Zip, ale do przywracania służy wyłącznie skrypt opisany niżej.
+
+### Gdy coś nie działa
+
+- **E-mail „Kopia zapasowa NIEUDANA – …”** zawiera przyczynę. Poprzednia kopia i `last-backup.json` zostają bez zmian,
+  a cron próbuje ponownie co noc (i co noc wysyła taki e-mail), aż kopia się uda. Typowe przyczyny:
+  - katalog kopii nie może powstać → ustaw `BACKUP_DIR` (patrz *Gdzie są archiwa*),
+  - „Za mało miejsca na kopię” → skrypt wymaga wolnego miejsca ok. 1,2 × (rozmiar `uploads/` + 50 MB); usuń stare
+    archiwum z serwera (po pobraniu) albo zwolnij miejsce na hostingu,
+  - „Katalog uploads … nie istnieje” → zła ścieżka `UPLOAD_DIR` w `.env`; kopia **celowo** nie powstaje bez plików
+    (sama baza bez zdjęć jest bezużyteczna — `cleanup-uploads.php` i tak usunąłby niepowiązane pliki),
+  - błąd połączenia z bazą → sprawdź, czy strona działa (`/api/health`) i czy IP OVH jest w *Network Access* Atlasa,
+  - „Błąd zapisu archiwum …” (zapisano mniej bajtów niż trzeba) → najpewniej skończył się limit miejsca na hostingu.
+    Sprawdzenie „Za mało miejsca” tego nie wyłapie: na OVH `disk_free_space` pokazuje wolne miejsce dysku serwera, a nie
+    limit Twojego konta. Sprawdź zajętość w panelu OVH (Hosting → *Informacje ogólne* → przestrzeń dyskowa), usuń stare
+    archiwum (po pobraniu) albo zwolnij miejsce,
+  - „Weryfikacja kopii: …” → archiwum zapisało się, ale przy ponownym odczycie okazało się uszkodzone (zwykle dysk albo
+    brak miejsca); nowa kopia nie zastąpiła poprzedniej. Jeśli powtarza się kilka nocy z rzędu, zgłoś to w OVH.
+- **Brak jakiegokolwiek e-maila od ponad 15 dni** (ani „gotowa”, ani „NIEUDANA”) → sprawdź log zadania w panelu OVH
+  i katalog kopii. Skrypt przerwany przez limit czasu crona nie zdąży wysłać e-maila; zostawia plik `*.part`.
+  Sprawdź też spam i czy `BACKUP_NOTIFY_EMAIL` jest ustawione.
+- Raport crona „Kopia jest gotowa, ale nie udało się wysłać powiadomienia e-mail.” → kopia jest dobra, tylko OVH
+  nie przyjął wiadomości (sprawdź `BACKUP_NOTIFY_EMAIL`). Pobierz ją jak zwykle.
+- Raport crona zaczyna się od „Kopia zapasowa NIEUDANA:”, a e-maila nie ma → przyczyna jest w tej linii. Możliwości:
+  skrypt nie wystartował (np. brak `.env`, zły `BACKUP_NOTIFY_EMAIL`), `BACKUP_NOTIFY_EMAIL` jest puste (kopia
+  nie wysyła wtedy żadnych e-maili) albo OVH nie przyjął wiadomości — wtedy linia kończy się zdaniem „Nie udało się też
+  wysłać powiadomienia e-mail.”.
+
+### Próbne przywrócenie (lokalnie, np. raz na kwartał)
+
+Kopia jest coś warta tylko wtedy, gdy da się ją odtworzyć. Co jakiś czas przywróć archiwum do **lokalnej** bazy w Dockerze
+(nadpisuje lokalne dane deweloperskie, produkcji nie dotyka):
+
+1. Skopiuj archiwum do katalogu `backend/` repozytorium (pliki `backup-*.tar` są tam w `.gitignore`) i uruchom bazę:
+   `docker compose up -d mongo`.
+2. Próba na sucho (domyślny `--env-file=.env` = lokalny `backend/.env`):
+   ```bash
+   docker compose run --rm --no-deps php php bin/restore-backup.php --archive=backup-RRRR-MM-DD.tar \
+     --uploads-out=restore-uploads/test
+   ```
+   Skrypt sprawdza całe archiwum, wypisuje bazę docelową (lokalnie `mongo:27017/przedszkole`), liczby dokumentów
+   i plików oraz dokładną wartość `--confirm=`. Niczego nie zmienia.
+3. Uruchom ponownie z dopisanym `--confirm=mongo:27017/przedszkole` (dokładnie tak, jak wypisał skrypt). Wynik:
+   liczby przywróconych dokumentów i plików — porównaj z e-mailem tej kopii (liczba plików z uploads musi się zgadzać
+   co do jednego). Otwórz <http://localhost:4200> i sprawdź teksty wpisów i stron; logowanie w panelu działa hasłami
+   z dnia kopii. **Zdjęcia i PDF-y lokalnie się nie wyświetlą** — to normalne: pliki są w `backend/restore-uploads/test`,
+   a nie w lokalnym katalogu uploads. Wystarczy, że ich liczba zgadza się z e-mailem.
+4. Posprzątaj: usuń archiwum z `backend/` i katalog `backend/restore-uploads/test` (na Linuksie pliki z kontenera
+   należą do roota: `docker compose run --rm --no-deps php rm -rf restore-uploads/test`).
+
+### Pełne przywrócenie produkcji (po awarii)
+
+Przywraca **całą** bazę do stanu z dnia kopii: wpisy, treści, grupy, motywy, ustawienia i konta (także hasła) dodane lub
+zmienione później przepadają, a wszyscy muszą zalogować się ponownie. Uruchamiasz lokalnie (bez SSH na OVH), tak jak seed.
+
+1. **Archiwum**: skopiuj z dysku sieciowego do `backend/` w repozytorium.
+2. **`backend/.env.prod`** — jak w kroku 8: te same `MONGO_URI` i `MONGO_DB` co na serwerze, `APP_ENV=prod`,
+   `UPLOAD_DIR=/tmp`, dowolny `JWT_SECRET` ≥ 32 znaki.
+3. **Atlas**: dodaj tymczasowo swoje IP w *Network Access*.
+4. **Próba na sucho** (bez `--confirm` niczego nie zmienia):
+   ```bash
+   docker compose run --rm --no-deps php php bin/restore-backup.php --env-file=.env.prod \
+     --archive=backup-RRRR-MM-DD.tar
+   ```
+   Sprawdź linię „Baza docelowa: <host klastra>/przedszkole (APP_ENV=prod)” — to **ta** baza zostanie nadpisana.
+   Zmienne podane przez `docker compose run -e …` mają pierwszeństwo przed `--env-file` (jak w `seed.php`), więc ufaj
+   temu, co wypisała próba, a nie samej nazwie pliku. Na końcu skrypt wypisuje dokładne parametry do skopiowania,
+   np. `--confirm=<host klastra>/przedszkole --production`.
+5. **Przywrócenie**: to samo polecenie z dopisanymi `--confirm=…` (dokładnie jak wypisał skrypt) i `--production`
+   (wymagane przy `APP_ENV=prod`). Skrypt: sprawdza całe archiwum, rozpakowuje pliki do `backend/restore-uploads/`,
+   usuwa obecne dane kolekcji z kopii i wstawia te z archiwum, usuwa sesje, odtwarza indeksy.
+   Katalog na pliki musi być **pusty lub nieistniejący**. Jeśli trzeba powtórzyć przywracanie (np. przerwane połączenie),
+   usuń `backend/restore-uploads/` albo wskaż nowy katalog, np. `--uploads-out=restore-uploads/2` — baza jest i tak
+   przywracana od zera.
+6. **Pliki**: w FileZilli (z pokazywaniem plików ukrytych) wgraj **zawartość** `backend/restore-uploads/` do
+   `/<folder>/uploads` z nadpisaniem — od razu po kroku 5, bo do tego czasu wpisy nie mają zdjęć. Pliki, których
+   nie ma w kopii, a nic się do nich nie odwołuje, usunie po 24 h `cleanup-uploads.php`. Uprawnienia jak w kroku 7.
+   **Zaraz potem wgraj ponownie `uploads/.htaccess` z aktualnej paczki `deploy/`** (zbuduj ją, jeśli jej nie masz) do
+   `/<folder>/uploads/.htaccess` z nadpisaniem: archiwum zawiera `.htaccess` z dnia kopii, który może być starszy niż
+   obecne reguły bezpieczeństwa. Potem sprawdź blokady `/uploads/` z punktu 2 [listy kontrolnej](#lista-kontrolna-po-wdrożeniu).
+7. **Sprzątanie**: usuń swoje IP z Atlasa, `backend/.env.prod`, archiwum z `backend/` i `backend/restore-uploads/`
+   (na Linuksie: `docker compose run --rm --no-deps php rm -rf restore-uploads`).
+8. **Sprawdzenie**: punkty 1, 5 i 6 [listy kontrolnej](#lista-kontrolna-po-wdrożeniu) (wpisy ze zdjęciami, logowanie).
 
 ## Uwagi bezpieczeństwa
 
 - **`.env`**: najlepiej poza katalogiem WWW (`/home/<login-ovh>/<folder>.env`, krok 6). `api/.env` to wariant zapasowy
   chroniony tylko przez `api/.htaccess` (punkt 2 listy kontrolnej). Nie przechowuj kopii `.env` ani `.env.prod` w `/<folder>`.
+- **Kopie zapasowe** zawierają hashe haseł: trzymaj je poza `/<folder>` (domyślne `/<folder>-backups`) albo w `api/backups/`
+  chronionym przez `api/backups/.htaccess`; nie trzymaj kopii archiwów nigdzie indziej w `/<folder>` ani w repozytorium.
 - **HTTPS jest wymagany**: ciasteczko odświeżania sesji ma flagę `Secure`, więc przeglądarka wysyła je tylko po HTTPS.
   Przy testach po zwykłym `http://` w sieci LAN logowanie działa, ale sesja kończy się po 60 minutach (wygasa token
   dostępu, a odświeżenie się nie uda). `localhost` przeglądarki traktują jak bezpieczny kontekst.

@@ -34,6 +34,13 @@ const isForbidden = (name, isDir) =>
     ? ['.git', 'node_modules', 'tests'].includes(name)
     : name === 'Dockerfile' || name === '.dockerignore' || /^(docker-)?compose(\.[\w-]+)?\.ya?ml$/.test(name);
 
+/**
+ * Archiwa, stan i pliki robocze kopii zapasowych (bin/backup.php) — zawierają hashe haseł, nie mogą trafić do paczki.
+ * Każdy `*.part` (niedokończone archiwum, db-export.part z eksportem bazy) i `last-backup.json.tmp` (stan w trakcie zapisu).
+ */
+const isBackupFile = (name, isDir) =>
+  !isDir && (/^backup-.*\.tar$/.test(name) || name.endsWith('.part') || /^last-backup\.json(\.tmp)?$/.test(name));
+
 /** Ścieżki (względne) spełniające `match(name, isDir)`; nie schodzi do dopasowanych katalogów. */
 function findPaths(dir, match, base = dir) {
   if (!existsSync(dir)) return [];
@@ -70,6 +77,11 @@ function uploadsHtaccessOk(text) {
     /^\s*AddType image\/jpeg \.jpg \.jpeg$/m.test(text) &&
     /^\s*AddType application\/pdf \.pdf$/m.test(text)
   );
+}
+
+/** api/backups/.htaccess: odmowa wszystkiego, bez wyjątków (katalog na kopie, gdy open_basedir blokuje zapis poza WWW). */
+function backupsHtaccessOk(text) {
+  return /^Require all denied$/m.test(text) && !/^\s*Require all granted/m.test(text);
 }
 
 /** Rozszerzenia, dla których brakujący plik ma dać 404 (stare chunki po aktualizacji), a nie index.csr.html. */
@@ -159,10 +171,14 @@ export function verifyPackage(dir) {
   );
   check('uploads/.htaccess: deny-all poza jpg/webp/pdf, typy MIME', uploadsHtaccessOk(read(join(dir, 'uploads/.htaccess'))));
 
+  check('api/backups/.htaccess: Require all denied (archiwa z hashami haseł)', backupsHtaccessOk(read(join(dir, 'api/backups/.htaccess'))));
+
   const envFiles = findPaths(dir, (name, isDir) => !isDir && isEnvFile(name));
   check('brak plików .env', envFiles.length === 0, `znaleziono: ${envFiles.join(', ')}`);
   const forbidden = findPaths(dir, isForbidden);
   check('brak .git, node_modules, plików Dockera, katalogów tests', forbidden.length === 0, `znaleziono: ${forbidden.join(', ')}`);
+  const backups = findPaths(dir, isBackupFile);
+  check('brak kopii zapasowych (backup-*.tar, *.part, last-backup.json)', backups.length === 0, `znaleziono: ${backups.join(', ')}`);
   return results;
 }
 
