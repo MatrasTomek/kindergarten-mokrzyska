@@ -24,6 +24,10 @@ export interface ContentItem {
   id: string; page: string; title: string; body: string; attachments: Attachment[]; images: PostImage[];
   order: number; status: Status; updatedAt: string;
 }
+/** Kopia zapasowa (GET/POST /api/admin/backup). Daty w ISO 8601; archiwum tylko z nazwą — bez ścieżki na serwerze. */
+export interface BackupArchive { name: string; sizeBytes: number }
+export interface BackupStatus { lastBackupAt: string | null; archive: BackupArchive | null; nextDueAt: string | null }
+export interface BackupRunResult { status: 'done'; archive: BackupArchive; files: number; mailSent: boolean }
 export interface UserAccount { id: string; email: string; name: string; role: Role; active: boolean; createdAt: string }
 
 export interface PostInput { title: string; excerpt: string; body: string; images: PostImage[]; targets: { news: boolean; groupIds: string[] }; status: Status }

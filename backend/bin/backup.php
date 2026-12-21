@@ -16,14 +16,8 @@ try {
     } catch (Throwable $e) {
         throw App\Support\MongoUriRedactor::connectError($e, $config->mongoUri);
     }
-    $backupDir = trim((string) ($env['BACKUP_DIR'] ?? '')) !== '' ? (string) $env['BACKUP_DIR'] : App\Backup\BackupDir::default($root);
-    $email = trim((string) ($env['BACKUP_NOTIFY_EMAIL'] ?? ''));
-    if ($email !== '' && filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
-        throw new RuntimeException('BACKUP_NOTIFY_EMAIL nie jest poprawnym adresem e-mail.');
-    }
-    $notifier = $email === '' ? new App\Backup\NullNotifier() : new App\Backup\PhpMailNotifier($email);
-    // Podpowiedź przy open_basedir: katalog wewnątrz folderu strony, chroniony przez api/backups/.htaccess.
-    $service = new App\Backup\BackupService($db, $config->uploadDir, $backupDir, new App\Support\SystemClock(), $notifier, $root . '/backups');
+    // Ta sama konstrukcja co przycisk w panelu admina (BACKUP_DIR, BACKUP_NOTIFY_EMAIL, podpowiedź <api>/backups).
+    $service = App\Backup\BackupServiceFactory::create($config, $db, new App\Support\SystemClock(), $env, $root);
 } catch (Throwable $e) {
     // STDERR trafia w raporcie crona OVH do e-maila - bez danych logowania do bazy.
     fwrite(STDERR, 'Kopia zapasowa NIEUDANA: ' . App\Support\MongoUriRedactor::message($e, (string) ($env['MONGO_URI'] ?? '')) . "\n");

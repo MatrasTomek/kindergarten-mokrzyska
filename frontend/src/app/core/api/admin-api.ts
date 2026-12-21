@@ -2,8 +2,8 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { API } from '../config';
 import {
-  AdminPost, Attachment, AuthUser, ContentInput, DecorSettings, ContentItem, Group, GroupInput, Paged, PostInput,
-  Settings, Theme, ThemeInput, UploadedImage, UserAccount, UserInput, UserUpdate,
+  AdminPost, Attachment, AuthUser, BackupRunResult, BackupStatus, ContentInput, DecorSettings, ContentItem, Group, GroupInput,
+  Paged, PostInput, Settings, Theme, ThemeInput, UploadedImage, UserAccount, UserInput, UserUpdate,
 } from '../models';
 
 const extFor = (b: Blob): string => (b.type === 'image/webp' ? 'webp' : 'jpg');
@@ -58,4 +58,8 @@ export class AdminApi {
   createUser(input: UserInput) { return this.http.post<UserAccount>(`${this.base}/users`, input); }
   updateUser(id: string, input: UserUpdate) { return this.http.put<UserAccount>(`${this.base}/users/${id}`, input); }
   deleteUser(id: string) { return this.http.delete<void>(`${this.base}/users/${id}`); }
+
+  backupStatus() { return this.http.get<BackupStatus>(`${this.base}/backup`); }
+  /** Kopia robi się w trakcie żądania (nawet kilka minut) — bez własnego limitu czasu po stronie przeglądarki. */
+  runBackup() { return this.http.post<BackupRunResult>(`${this.base}/backup`, {}); }
 }

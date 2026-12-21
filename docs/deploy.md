@@ -144,8 +144,16 @@ deploy/
 
 1. `node scripts/package.mjs` (musi zakończyć się „Smoke check: wszystkie … sprawdzeń OK”).
 2. W FileZilli wgraj zawartość `deploy/` do `/<folder>` z nadpisaniem.
-   - **Nie nadpisuj/nie usuwaj**: `api/.env` (albo `<folder>.env` poza WWW), zawartości `uploads/` (paczka zawiera tylko `uploads/.htaccess`)
-     ani kopii zapasowych: `/<folder>-backups` albo zawartości `api/backups/` (paczka zawiera tylko `api/backups/.htaccess`).
+   - **Wgrywaj zawsze całą paczkę `deploy/`**, nie pojedyncze pliki — także wtedy, gdy wydanie zmienia głównie panel
+     (np. wydanie z przyciskiem „Zrób kopię teraz” zmienia i panel, i `api/`). Pliki panelu i strony mają w nazwach
+     hashe, a `index.html`, `/.htaccess` (CSP) i `api/` muszą pochodzić z tej samej paczki.
+   - **Wgranie paczki nie rusza Twoich danych.** Paczka nie zawiera pliku `.env` (jest tylko wzór `api/.env.example`),
+     zdjęć ani PDF-ów (w `uploads/` jest tylko `uploads/.htaccess`) ani kopii zapasowych (w `api/backups/` jest tylko
+     `api/backups/.htaccess`; katalog `/<folder>-backups` leży poza `/<folder>`). FileZilla przy nadpisywaniu zastępuje
+     wyłącznie pliki o tych samych nazwach i niczego nie usuwa, więc `.env`, wgrane zdjęcia/PDF-y i archiwa kopii
+     zostają nietknięte. `node scripts/package.mjs` sam przerywa budowę, jeśli w paczce znalazłby się `.env` albo kopia.
+   - Sam **niczego z tego nie usuwaj ani nie podmieniaj**: `api/.env` (albo `<folder>.env` poza WWW), zawartości `uploads/`
+     ani kopii zapasowych (`/<folder>-backups` albo zawartości `api/backups/`, w tym `last-backup.json`).
    - Jeśli kopie zapasowe nie są jeszcze skonfigurowane (pierwsze wydanie z `bin/backup.php`), po wgraniu wykonaj
      [Kopie zapasowe](#kopie-zapasowe) — *Konfiguracja* i *Pierwsze uruchomienie*.
    - Po zmianie `composer.lock` wgraj `api/vendor/` w całości.
@@ -226,12 +234,15 @@ deploy/
    jest opisany wyżej komunikat odmowy — to nie awaria).
 10. **Kopia zapasowa**: przyszedł e-mail „Kopia zapasowa gotowa – …”, a w katalogu kopii jest jeden plik
     `backup-RRRR-MM-DD.tar` i `last-backup.json` (patrz [Kopie zapasowe](#kopie-zapasowe), *Pierwsze uruchomienie*).
+    W panelu, na koncie administratora, jest pozycja „Kopia zapasowa” z datą tej kopii; na koncie zwykłego użytkownika
+    tej pozycji nie ma.
 
 ## Kopie zapasowe
 
 Cron na OVH co ok. **14 dni** tworzy jedno archiwum `backup-RRRR-MM-DD.tar` z całą bazą (kolekcje `posts`,
 `content_items`, `groups`, `themes`, `settings`, `users`) i pełnym katalogiem `uploads/`. Na serwerze zostaje zawsze
-**tylko najnowsze** archiwum; po każdej kopii przychodzi e-mail. Kopia służy do odtworzenia **całej** strony po awarii
+**tylko najnowsze** archiwum; po każdej kopii przychodzi e-mail. Administrator może też zrobić kopię od razu, przyciskiem
+w panelu (patrz [Ręcznie z panelu (przycisk)](#ręcznie-z-panelu-przycisk)). Kopia służy do odtworzenia **całej** strony po awarii
 (utrata bazy lub plików) — nie do przywracania pojedynczych usuniętych wpisów. Sesje i licznik nieudanych logowań nie są
 kopiowane.
 
@@ -280,8 +291,15 @@ Oprócz archiwum w katalogu kopii są `last-backup.json` (data ostatniej udanej 
 
 ### Pierwsze uruchomienie
 
-Bez `last-backup.json` pierwsza kopia powstanie przy najbliższym nocnym uruchomieniu crona. Żeby sprawdzić wszystko od
-razu, dodaj **jednorazowe** zadanie Cron z tym samym skryptem i parametrem `--force` (pomija sprawdzanie terminu — tak samo
+Bez `last-backup.json` pierwsza kopia powstanie przy najbliższym nocnym uruchomieniu crona. Żeby od razu mieć pierwszą
+kopię, najprościej kliknij „Zrób kopię teraz” w panelu (patrz [Ręcznie z panelu (przycisk)](#ręcznie-z-panelu-przycisk)) —
+cron i tak musi być dodany (krok 2 *Konfiguracji*), bo to on robi kolejne kopie co 14 dni. Kopia z przycisku nie
+sprawdza crona (strona i cron mogą działać na innej wersji i konfiguracji PHP), więc po pierwszym uruchomieniu crona
+zajrzyj do jego raportu/logu w panelu OVH.
+
+<a id="jednorazowe-zadanie-cron-z---force"></a>
+**Jednorazowe zadanie cron z `--force`** (gdy przycisk kończy się komunikatem o limicie czasu albo chcesz sprawdzić
+samego crona): dodaj **jednorazowe** zadanie Cron z tym samym skryptem i parametrem `--force` (pomija sprawdzanie terminu — tak samo
 jak `--dry-run` przy `cleanup-uploads.php` w kroku 9), ustaw najbliższą godzinę, włącz raport e-mailem.
 Po uruchomieniu **usuń to zadanie** — `--force` nie może zostać w codziennym cronie (robiłby kopię co noc).
 
@@ -292,8 +310,51 @@ Sprawdź:
   i oznacz wiadomość jako „to nie spam” (albo dodaj nadawcę do kontaktów),
 - w FileZilli w katalogu kopii (`/<folder>-backups` albo `/<folder>/api/backups`) plik `backup-RRRR-MM-DD.tar`
   i `last-backup.json`,
-- raport/log zadania w panelu OVH: linia „Kopia zapasowa gotowa: … (plików z uploads: N).” i czas trwania. Przy dużym
-  `uploads/` cron może przekroczyć limit czasu OVH — wtedy nie ma ani archiwum, ani e-maila (patrz *Gdy coś nie działa*).
+- (tylko przy uruchomieniu cronem) raport/log zadania w panelu OVH: linia „Kopia zapasowa gotowa: … (plików
+  z uploads: N).” i czas trwania. Przy dużym `uploads/` cron może przekroczyć limit czasu OVH — wtedy nie ma ani
+  archiwum, ani e-maila (patrz *Gdy coś nie działa*).
+
+### Ręcznie z panelu (przycisk)
+
+Kopię można zrobić w każdej chwili, bez dodawania zadania w panelu OVH — np. przed większymi zmianami na stronie albo
+zaraz po pierwszym wdrożeniu.
+
+1. Zaloguj się w `https://<domena>/admin` kontem z rolą **administratora** i otwórz w menu **„Kopia zapasowa”** (ostatnia
+   pozycja, za „Użytkownicy”). Zwykli użytkownicy panelu tej pozycji nie widzą i nie mogą zrobić kopii.
+2. Strona pokazuje: „Ostatnia kopia: …” (albo „Jeszcze nie było kopii”), „Plik na serwerze: backup-RRRR-MM-DD.tar (X,X MB)”
+   (albo „brak”, jeśli plik pobrano i usunięto) i „Następna automatyczna kopia: od …”.
+3. Kliknij **„Zrób kopię teraz”**. Przycisk jest zablokowany, a strona pokazuje „Trwa tworzenie kopii… nie zamykaj tej karty.”
+   Przy wielu zdjęciach może to potrwać kilka minut. Zamknięcie karty zwykle nie przerywa kopii, ale wtedy wynik zobaczysz tylko
+   w e-mailu albo po ponownym otwarciu strony.
+4. Po sukcesie: „Gotowe: backup-RRRR-MM-DD.tar, X,X MB. Pobierz plik FileZillą.” i odświeżone dane na stronie.
+   Dopisek „E-mail z potwierdzeniem nie został wysłany.” oznacza, że `BACKUP_NOTIFY_EMAIL` nie jest ustawione albo OVH
+   nie przyjął wiadomości — sama kopia jest dobra.
+5. Pobierz archiwum FileZillą jak zwykle (patrz *Co 14 dni: pobranie kopii*). Przez przeglądarkę archiwum **nie** jest
+   do pobrania — celowo, bo zawiera hashe haseł.
+
+To dokładnie ta sama kopia co z crona (ten sam katalog, archiwum, sprawdzenie i e-mail „Kopia zapasowa gotowa – …”), więc:
+
+- **przesuwa termin automatycznej kopii** — kolejna z crona powstanie dopiero ok. 14 dni po kopii z przycisku
+  (termin liczony jest z `last-backup.json`);
+- **zastępuje archiwum na serwerze** — na serwerze zostaje tylko najnowsze. Stare jest usuwane dopiero wtedy, gdy nowe
+  jest zapisane i sprawdzone. Jeśli poprzedniego archiwum nie masz jeszcze na dysku sieciowym, a chcesz je zachować,
+  pobierz je **przed** kliknięciem.
+
+Gdy coś pójdzie nie tak:
+
+- **„Kopia jest już w trakcie – poczekaj kilka minut i odśwież stronę.”** — kopia właśnie się robi (np. cron albo
+  wcześniejsze kliknięcie). Nic nie trzeba robić; po kilku minutach odśwież stronę i sprawdź datę ostatniej kopii.
+  Przy okazji może przyjść e-mail „Kopia zapasowa NIEUDANA – …” z treścią „Inna kopia jest w trakcie” — dotyczy tylko
+  odrzuconego drugiego kliknięcia, kopia, która już trwała, robi się dalej.
+- **„Nie udało się doczekać końca kopii (limit czasu serwera). …”** — zapytania z przeglądarki mają na OVH krótszy limit
+  czasu niż cron, a duży katalog `uploads/` może go przekroczyć. To bezpieczne: przerwana kopia **nie zastępuje** dobrej
+  (zostaje poprzednie archiwum i `last-backup.json`, a pozostałości `*.part` usunie następne uruchomienie). Odczekaj
+  kilka minut i odśwież stronę — jeśli data „Ostatnia kopia” się zmieniła (albo przyszedł e-mail „gotowa”), kopia
+  zdążyła powstać. Jeśli nie, a sytuacja się powtarza, rób kopię ręczną
+  [jednorazowym zadaniem cron z `--force`](#jednorazowe-zadanie-cron-z---force) — cron ma dłuższy limit.
+- **Inny komunikat** (np. „Za mało miejsca na kopię”, „Katalog uploads … nie istnieje”) — to ten sam błąd co w e-mailu
+  „Kopia zapasowa NIEUDANA – …”, z tą różnicą, że ścieżki na serwerze są w panelu zastąpione słowami
+  „[katalog kopii]”, „[katalog uploads]”, „[folder api]”. Co z nim zrobić — patrz *Gdy coś nie działa* niżej.
 
 ### Co 14 dni: pobranie kopii
 

@@ -24,6 +24,7 @@ export const ADMIN_ROUTES: Routes = [
           { path: 'tresci', loadComponent: () => import('./content-admin.page').then((m) => m.ContentAdminPage), canDeactivate: [unsavedChangesGuard], title: 'Treści – panel' },
           { path: 'motywy', loadComponent: () => import('./themes-admin.page').then((m) => m.ThemesAdminPage), title: 'Motywy – panel' },
           { path: 'uzytkownicy', loadComponent: () => import('./users-admin.page').then((m) => m.UsersAdminPage), title: 'Użytkownicy – panel' },
+          { path: 'kopia', loadComponent: () => import('./backup-admin.page').then((m) => m.BackupAdminPage), title: 'Kopia zapasowa – panel' },
         ],
       },
     ],

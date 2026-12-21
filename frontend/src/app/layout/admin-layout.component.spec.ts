@@ -32,8 +32,12 @@ describe('AdminLayoutComponent', () => {
     el.remove();
   });
 
-  it('admin sees 5 menu items', () => {
-    expect(render(true).querySelectorAll('nav a').length).toBe(5);
+  it('admin sees 6 menu items, „Kopia zapasowa” last (after „Użytkownicy”)', () => {
+    const links = [...render(true).querySelectorAll('nav a')];
+    expect(links.length).toBe(6);
+    expect(links[4].textContent).toContain('Użytkownicy');
+    expect(links[5].textContent).toContain('Kopia zapasowa');
+    expect(links[5].getAttribute('href')).toBe('/admin/kopia');
   });
 
   it('user sees only Wpisy', () => {

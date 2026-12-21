@@ -10,6 +10,7 @@ use App\Auth\SessionRepository;
 use App\Auth\UserController;
 use App\Auth\UserRepository;
 use App\Auth\UserService;
+use App\Backup\BackupController;
 use App\Content\ContentController;
 use App\Content\ContentRepository;
 use App\Content\ContentService;
@@ -55,11 +56,18 @@ final class Services
     public readonly ContentController $contentController;
     public readonly SeoPageController $seoPageController;
     public readonly SitemapController $sitemapController;
+    public readonly BackupController $backupController;
 
+    /**
+     * @param string $apiRoot folder api/ na serwerze (lokalnie backend/) - ten sam, z którego index.php czyta .env
+     * @param array<string, mixed> $env zmienne konfiguracji ($_ENV + $_SERVER) dla ustawień spoza Config (kopia zapasowa)
+     */
     public function __construct(
         public readonly Config $config,
         public readonly Database $db,
         public readonly Clock $clock,
+        string $apiRoot,
+        array $env,
     ) {
         $this->themes = new ThemeRepository($db);
         $this->settings = new SettingsRepository($db);
@@ -93,5 +101,7 @@ final class Services
         // prod: /www/api/src → /www/index.csr.html (powłoka z buildu frontu); dev/testy: brak pliku → powłoka zastępcza
         $this->seoPageController = new SeoPageController($this->posts, $this->groups, dirname(__DIR__, 2) . '/index.csr.html');
         $this->sitemapController = new SitemapController($this->posts, $this->groups);
+        // Ustawienia kopii czytane dopiero przy żądaniu - błędne BACKUP_NOTIFY_EMAIL nie blokuje reszty API.
+        $this->backupController = new BackupController($config, $db, $clock, $env, $apiRoot);
     }
 }
