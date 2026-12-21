@@ -11,6 +11,9 @@ final class MongoUriRedactor
 {
     public const CONNECT_ERROR = 'Nieprawidłowy MONGO_URI albo brak połączenia z bazą - sprawdź plik env '
         . '(znaki specjalne w loginie i haśle trzeba zakodować jako %XX, np. @ jako %40, / jako %2F).';
+    /** Dotenv cytuje w wyjątku fragment błędnej linii (np. hasło ze spacją), zanim MONGO_URI jest znany - bez szczegółów. */
+    public const ENV_SYNTAX_ERROR = 'Błąd składni pliku env - sprawdź spacje i cudzysłowy w wartościach (np. w MONGO_URI); '
+        . 'wartość ze spacją albo znakiem # weź w cudzysłów "...".';
     private const MASK = '***';
     /** Krótsze fragmenty (np. jednoliterowe hasło) zamazałyby zwykły tekst komunikatu. */
     private const MIN_SECRET_LENGTH = 4;
@@ -37,6 +40,15 @@ final class MongoUriRedactor
         usort($secrets, fn (string $a, string $b): int => strlen($b) <=> strlen($a)); // najpierw całość, potem fragmenty
         $message = str_replace($secrets, self::MASK, $message);
         return preg_replace(self::URI_WITH_CREDENTIALS, '$1' . self::MASK . '@', $message) ?? $message;
+    }
+
+    /** Komunikat wyjątku do wypisania na STDERR lub w e-mailu: bez danych logowania i bez cytatu z pliku env. */
+    public static function message(\Throwable $e, string $uri = ''): string
+    {
+        if ($e instanceof \Dotenv\Exception\InvalidFileException) {
+            return self::ENV_SYNTAX_ERROR;
+        }
+        return self::redact($e->getMessage(), $uri);
     }
 
     /** Błąd połączenia/parsowania URI do wypisania: stały komunikat i szczegóły sterownika bez danych logowania. */

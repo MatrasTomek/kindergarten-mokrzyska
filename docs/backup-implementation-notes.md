@@ -25,7 +25,7 @@ Out of scope: incremental backups, off-site upload, restoring single documents, 
 | `RestoreService` | Guards, validation (same `ArchiveValidator`), extraction of uploads, collection replace, session wipe, index rebuild. |
 | `Notifier`, `PhpMailNotifier`, `NullNotifier` | `mail()` with base64 UTF-8 subject; no e-mail when `BACKUP_NOTIFY_EMAIL` is empty. |
 | `BackupDir` | Default backup dir next to the site folder (api root `/home/login/site/api` → `/home/login/site-backups`). |
-| `App\Support\MongoUriRedactor` | Removes credentials from any `mongodb://` / `mongodb+srv://` URI in messages (CLI output, e-mails). |
+| `App\Support\MongoUriRedactor` | Removes credentials from any `mongodb://` / `mongodb+srv://` URI in messages (CLI output, e-mails); `message()` replaces Dotenv parse errors (which quote the raw env line) with a fixed text. Used by `backup.php`, `restore-backup.php` and `cleanup-uploads.php`. |
 
 **Archive format 1:** plain ustar, `.tar`, mode `0600`, name `backup-YYYY-MM-DD.tar` (Europe/Warsaw). The manifest
 (`format`, `createdAt`, per-collection counts, `files`, `bytes`) is written last; readers do not depend on its position.
@@ -80,6 +80,9 @@ Per-task reviews (all fixed before the task was closed):
 - Failures in the early steps (unwritable dir, lock held) sent no e-mail → every failure e-mails.
 - Driver exceptions could print `MONGO_URI` with the password in CLI output and the cron e-mail → `MongoUriRedactor`
   in both CLIs and in failure e-mails; restore target is computed without credentials and supports host lists.
+- Follow-up: the pre-existing `cleanup-uploads.php` cron leaked the URI the same way (uncaught driver exception), and
+  a Dotenv syntax error (e.g. a space in the password) quoted the raw env line in all three CLIs → shared
+  `MongoUriRedactor::message()` in every outer catch, with CLI tests for both cases.
 - Restore rescanned the archive per entry (O(n²)) and did not reject duplicate entries → single-pass extraction by
   offset (`copyEntryTo`), duplicates rejected.
 
@@ -108,8 +111,6 @@ Final whole-branch review:
 - `PhpMailNotifier` sets no `From:` header; OVH uses the hosting default sender, which may land in spam.
 - `disk_free_space()` on OVH reports the server disk, not the account quota; a quota hit shows up as a write error.
 - The schedule threshold uses wall-clock arithmetic in Europe/Warsaw (DST shifts it by ±1 h — irrelevant at 14 days).
-- `bin/cleanup-uploads.php` (pre-existing) still prints raw exception messages, which could include `MONGO_URI`;
-  out of scope here.
 
 ## Running the tests
 

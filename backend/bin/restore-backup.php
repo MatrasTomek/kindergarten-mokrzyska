@@ -60,7 +60,7 @@ try {
     $result = $service->restore($archive, $uploadsOut, (string) $opts['confirm'], $production);
 } catch (Throwable $e) {
     // Wyjątki sterownika potrafią zacytować cały MONGO_URI razem z hasłem.
-    fwrite(STDERR, 'Przywracanie NIEUDANE: ' . App\Support\MongoUriRedactor::redact($e->getMessage(), (string) ($env['MONGO_URI'] ?? '')) . "\n");
+    fwrite(STDERR, 'Przywracanie NIEUDANE: ' . App\Support\MongoUriRedactor::message($e, (string) ($env['MONGO_URI'] ?? '')) . "\n");
     exit(1);
 }
 
