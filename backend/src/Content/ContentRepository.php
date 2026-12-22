@@ -30,9 +30,9 @@ final class ContentRepository
     }
 
     /** @param array<string,mixed> $doc */
-    public function insert(array $doc): ObjectId
+    public function insert(array $doc): void
     {
-        return $this->col->insertOne($doc)->getInsertedId();
+        $this->col->insertOne($doc);
     }
 
     /**

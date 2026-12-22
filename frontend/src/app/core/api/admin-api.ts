@@ -3,7 +3,7 @@ import { inject, Injectable } from '@angular/core';
 import { API } from '../config';
 import {
   AdminContentItem, AdminPost, Attachment, AuthUser, BackupRunResult, BackupStatus, ContentInput, DecorSettings, Group, GroupInput,
-  Paged, PostInput, Settings, Theme, ThemeInput, UploadedImage, UserAccount, UserInput, UserUpdate, Versioned,
+  Paged, PostInput, Settings, Theme, ThemeInput, UploadedImage, UserAccount, UserInput, UserUpdate, Versioned, WithId,
 } from '../models';
 
 const extFor = (b: Blob): string => (b.type === 'image/webp' ? 'webp' : 'jpg');
@@ -17,7 +17,7 @@ export class AdminApi {
 
   posts(page = 1) { return this.http.get<Paged<AdminPost>>(`${this.base}/posts`, { params: new HttpParams().set('page', page) }); }
   post(id: string) { return this.http.get<AdminPost>(`${this.base}/posts/${id}`); }
-  createPost(input: PostInput) { return this.http.post<AdminPost>(`${this.base}/posts`, input); }
+  createPost(input: WithId<PostInput>) { return this.http.post<AdminPost>(`${this.base}/posts`, input); }
   updatePost(id: string, input: Versioned<PostInput>) { return this.http.put<AdminPost>(`${this.base}/posts/${id}`, input); }
   deletePost(id: string) { return this.http.delete<void>(`${this.base}/posts/${id}`); }
 
@@ -41,7 +41,7 @@ export class AdminApi {
   deleteGroup(id: string) { return this.http.delete<void>(`${this.base}/groups/${id}`); }
 
   content(page: string) { return this.http.get<AdminContentItem[]>(`${this.base}/content`, { params: new HttpParams().set('page', page) }); }
-  createContent(input: ContentInput) { return this.http.post<AdminContentItem>(`${this.base}/content`, input); }
+  createContent(input: WithId<ContentInput>) { return this.http.post<AdminContentItem>(`${this.base}/content`, input); }
   updateContent(id: string, input: Versioned<ContentInput>) { return this.http.put<AdminContentItem>(`${this.base}/content/${id}`, input); }
   deleteContent(id: string) { return this.http.delete<void>(`${this.base}/content/${id}`); }
 

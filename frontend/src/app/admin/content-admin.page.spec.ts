@@ -59,7 +59,7 @@ describe('ContentAdminPage', () => {
 
     const req = http.expectOne((r) => r.method === 'POST' && r.url === '/api/admin/content');
     expect(req.request.body).toEqual({
-      page: 'dokumenty', title: 'Statut', body: '', attachments: [{ file: 'docs/a.pdf', name: 'Statut.pdf', size: 4 }],
+      id: expect.stringMatching(/^[0-9a-f]{24}$/), page: 'dokumenty', title: 'Statut', body: '', attachments: [{ file: 'docs/a.pdf', name: 'Statut.pdf', size: 4 }],
       images: [], order: 1, status: 'published',
     });
   });
@@ -133,12 +133,20 @@ describe('ContentAdminPage', () => {
     page.draft.title = 'T';
     page.save();
     page.save();
-    http.expectOne((r) => r.method === 'POST').flush({ error: { message: 'Zdjęcie wygasło — dodaj je ponownie.' } }, { status: 400, statusText: 'x' });
+    const first = http.expectOne((r) => r.method === 'POST');
+    first.flush({ error: { message: 'Zdjęcie wygasło — dodaj je ponownie.' } }, { status: 400, statusText: 'x' });
     f.detectChanges();
     expect(page.dialog()).toBe(true);
     expect(f.nativeElement.querySelector('[data-test=save-error]').textContent).toContain('Zdjęcie wygasło');
     page.save();
-    http.expectOne((r) => r.method === 'POST');
+    const again = http.expectOne((r) => r.method === 'POST');
+    expect(again.request.body.id).toBe(first.request.body.id);
+    again.flush({ ...ITEM, page: 'dla-rodzicow' });
+
+    page.openNew();
+    page.draft.title = 'Inny';
+    page.save();
+    expect(http.expectOne((r) => r.method === 'POST').request.body.id).not.toBe(first.request.body.id);
   });
 
   it('closes dialog and reloads after successful save', () => {

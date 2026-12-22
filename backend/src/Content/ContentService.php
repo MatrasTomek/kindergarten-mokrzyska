@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace App\Content;
 
+use App\Database;
 use App\Http\ApiException;
 use App\Http\Input;
 use App\Post\PostRepository;
@@ -11,6 +12,7 @@ use App\Support\Dates;
 use App\Support\HtmlSanitizer;
 use App\Upload\UploadService;
 use MongoDB\BSON\ObjectId;
+use MongoDB\Driver\Exception\BulkWriteException;
 
 final class ContentService
 {
@@ -24,15 +26,29 @@ final class ContentService
     }
 
     /**
+     * Formularz nadaje nowemu elementowi `id` i ponawia zapis z tym samym: jeśli pierwszy się udał, a telefon tylko
+     * zgubił odpowiedź, drugi poprawia zapisany element (o ile nikt go w międzyczasie nie zmienił), a nie tworzy kopię.
+     *
      * @param array<string,mixed> $in
      * @return array<string,mixed>
      */
     public function create(array $in): array
     {
-        $doc = $this->validate($in, null);
+        $id = Input::newId($in) ?? new ObjectId();
+        if ($this->items->findById($id) !== null) {
+            return $this->update($id, ['version' => 1] + $in);
+        }
+        $doc = ['_id' => $id] + $this->validate($in, $id);
         $doc['version'] = 1;
         $doc['createdAt'] = $doc['updatedAt'] = Dates::now($this->clock);
-        $doc['_id'] = $this->items->insert($doc);
+        try {
+            $this->items->insert($doc);
+        } catch (BulkWriteException $e) {
+            if (!Database::isDuplicateKey($e)) {
+                throw $e;
+            }
+            return $this->update($id, ['version' => 1] + $in); // pierwszy zapis skończył się w trakcie tego
+        }
         return $doc;
     }
 

@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace App\Post;
 
+use App\Database;
 use App\Group\GroupRepository;
 use App\Http\ApiException;
 use App\Http\AuthUser;
@@ -13,6 +14,7 @@ use App\Support\HtmlSanitizer;
 use App\Support\Slugger;
 use App\Upload\UploadService;
 use MongoDB\BSON\ObjectId;
+use MongoDB\Driver\Exception\BulkWriteException;
 
 final class PostService
 {
@@ -28,12 +30,19 @@ final class PostService
     }
 
     /**
+     * Formularz nadaje nowemu elementowi `id` i ponawia zapis z tym samym: jeśli pierwszy się udał, a telefon tylko
+     * zgubił odpowiedź, drugi poprawia zapisany element (o ile nikt go w międzyczasie nie zmienił), a nie tworzy kopię.
+     *
      * @param array<string,mixed> $in
      * @return array<string,mixed>
      */
     public function create(array $in, AuthUser $user): array
     {
-        $doc = $this->validate($in, null);
+        $id = Input::newId($in) ?? new ObjectId();
+        if ($this->posts->findById($id) !== null) {
+            return $this->update($id, ['version' => 1] + $in, $user);
+        }
+        $doc = ['_id' => $id] + $this->validate($in, $id);
         $now = Dates::now($this->clock);
         $doc += [
             'publishedAt' => $doc['status'] === 'published' ? $now : null,
@@ -43,14 +52,23 @@ final class PostService
             'updatedAt' => $now,
             'version' => 1,
         ];
-        return Slugger::insertUnique(
-            Slugger::slugify($doc['title']),
-            $this->posts->slugExists(...),
-            function (string $slug) use ($doc): array {
-                $doc['slug'] = $slug;
-                return ['_id' => $this->posts->insert($doc)] + $doc;
+        try {
+            return Slugger::insertUnique(
+                Slugger::slugify($doc['title']),
+                $this->posts->slugExists(...),
+                function (string $slug) use ($doc): array {
+                    $doc['slug'] = $slug;
+                    $this->posts->insert($doc);
+                    return $doc;
+                }
+            );
+        } catch (BulkWriteException $e) {
+            // Pierwszy zapis skończył się w trakcie tego.
+            if (!Database::isDuplicateKey($e) || $this->posts->findById($id) === null) {
+                throw $e;
             }
-        );
+            return $this->update($id, ['version' => 1] + $in, $user);
+        }
     }
 
     /**

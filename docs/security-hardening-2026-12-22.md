@@ -21,6 +21,9 @@ produced the findings; each fix started with a failing test and went through a s
 | Phones: page scrolled sideways at 125/150% text, error messages cut off, iPhone zoom in small fields, banner did not resume after a tap | CSS and pointer handling |
 | Footer link contrast below WCAG AA on every page | inherits the footer colour |
 | Images with fixed names were cached for a year; `.ovhconfig` was publicly readable | a year only for hashed names, a day otherwise; dotfiles denied except `/.well-known` |
+| Lost response to creating a post or content item: saving again created a second one | the form assigns the `id`; a repeated `POST` updates the stored item, or returns 409 if someone else changed it |
+| Unsaved choice of theme or decorations was dropped on leaving the page and after saving a theme in the dialog | covered by the same guard; reloading the list keeps the choice |
+| Banner images exceeded the size budget (up to 376 kB) | 9 files recompressed to at most 120/180/250 kB for 768/1280/1920 px |
 | `pr_agent.yml`: any GitHub user's comment started a job holding a secret; action followed a moving branch | maintainers' `/` comments on pull requests only, pinned SHA |
 
 ## Accepted
@@ -29,10 +32,10 @@ produced the findings; each fix started with a failing test and went through a s
   names taken from input; the site uses neither.
 - Quill's advisory concerns formats that the editor has disabled; the server sanitises HTML anyway.
 - A distributed attack from at least 10 addresses can still lock one account for 15 minutes.
-- If the response to creating a new post is lost, saving again creates a second post.
-- An unsaved choice of theme on the themes page (outside its dialog) is dropped without a question.
 - The pinned pr-agent action still pulls a moving Docker image tag.
-- `optimize-images.test.mjs`: 5 banner photos exceed their size budget since they were replaced.
+
+- `frontend/src/assets/images/start/*.png` are an older version of the banners (misspelled sign, cropped cross).
+  The banners in use exist only as WebP, so `optimize-images.mjs` shrinks those in place and never uses the PNGs.
 
 ## Tests
 

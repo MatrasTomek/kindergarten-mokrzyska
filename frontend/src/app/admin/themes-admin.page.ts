@@ -22,6 +22,9 @@ import { LeaveConfirmable } from './unsaved-changes.guard';
 
 type PaletteKey = (typeof SHADES)[number] | 'accent' | 'text';
 
+/** Wybór aktywnego motywu do wysłania i porównania: motyw wskazany przy wyborze automatycznym nie ma znaczenia. */
+const normalized = (s: Settings): Settings => ({ themeMode: s.themeMode, manualThemeId: s.themeMode === 'manual' ? s.manualThemeId : null });
+
 const HEX = /^#[0-9a-f]{6}$/i;
 
 @Component({
@@ -158,9 +161,12 @@ export class ThemesAdminPage implements LeaveConfirmable {
   protected readonly decorKey = signal<DecorKey | null>(null);
   protected readonly decorPreview = computed(() => decorTheme(this.decorKey()));
   protected readonly decorSaving = signal(false);
+  /** Stan na serwerze: różnica od wyboru na stronie = niezapisana zmiana. */
+  private savedSettings: Settings = { ...this.settings };
+  private savedDecor: DecorKey | null = null;
   protected readonly dialog = signal(false);
   private baseline = '';
-  readonly confirmLeave = protectUnsaved(() => this.isDirty());
+  readonly confirmLeave = protectUnsaved(() => this.isDialogDirty() || this.isSettingsDirty() || this.isDecorDirty());
   protected editing: Theme | null = null;
   protected draftName = '';
   protected draftStart = '';
@@ -184,8 +190,13 @@ export class ThemesAdminPage implements LeaveConfirmable {
     forkJoin({ themes: this.api.themes(), settings: this.api.settings(), decor: this.api.decor() }).subscribe({
       next: ({ themes, settings, decor }) => {
         this.themes.set(themes);
-        this.settings = settings;
-        this.decorKey.set(decor.decorKey);
+        // Lista wczytuje się też po zapisie albo usunięciu motywu: niezapisany wybór zostaje, chyba że ten motyw zniknął.
+        const picked = normalized(this.settings).manualThemeId;
+        const gone = picked !== null && !themes.some((t) => t.id === picked);
+        if (gone || !this.isSettingsDirty()) this.settings = { ...settings };
+        this.savedSettings = settings;
+        if (!this.isDecorDirty()) this.decorKey.set(decor.decorKey);
+        this.savedDecor = decor.decorKey;
       },
       error: (e) => this.error.set(apiErrorMessage(e)),
     });
@@ -224,11 +235,13 @@ export class ThemesAdminPage implements LeaveConfirmable {
   protected saveSettings(): void {
     if (this.settingsSaving()) return;
     this.settingsSaving.set(true);
-    const body: Settings = { themeMode: this.settings.themeMode, manualThemeId: this.settings.themeMode === 'manual' ? this.settings.manualThemeId : null };
+    const body = normalized(this.settings);
     this.api.saveSettings(body).subscribe({
       next: (s) => {
         this.settingsSaving.set(false);
-        this.settings = s;
+        this.savedSettings = body;
+        if (!this.isSettingsDirty()) this.settings = { ...s }; // inaczej: wybór zmieniony w trakcie zapisu
+        this.savedSettings = s;
         this.previewing = false;
         this.messages.add({ severity: 'success', summary: 'Zapisano ustawienia motywu' });
         void this.themeService.load();
@@ -243,10 +256,12 @@ export class ThemesAdminPage implements LeaveConfirmable {
   protected saveDecor(): void {
     if (this.decorSaving()) return;
     this.decorSaving.set(true);
-    this.api.saveDecor({ decorKey: this.decorKey() }).subscribe({
+    const sent = this.decorKey();
+    this.api.saveDecor({ decorKey: sent }).subscribe({
       next: (d) => {
         this.decorSaving.set(false);
-        this.decorKey.set(d.decorKey);
+        if (this.decorKey() === sent) this.decorKey.set(d.decorKey);
+        this.savedDecor = d.decorKey;
         this.messages.add({ severity: 'success', summary: 'Zapisano motyw świąteczny' });
         void this.themeService.load();
       },
@@ -285,12 +300,20 @@ export class ThemesAdminPage implements LeaveConfirmable {
    */
   protected requestClose(): void {
     if (this.saving()) return;
-    if (this.isDirty()) confirmDiscard(this.confirm, () => this.dialog.set(false));
+    if (this.isDialogDirty()) confirmDiscard(this.confirm, () => this.dialog.set(false));
     else this.dialog.set(false);
   }
 
-  private isDirty(): boolean {
+  private isDialogDirty(): boolean {
     return this.dialog() && this.snapshot() !== this.baseline;
+  }
+
+  private isSettingsDirty(): boolean {
+    return JSON.stringify(normalized(this.settings)) !== JSON.stringify(normalized(this.savedSettings));
+  }
+
+  private isDecorDirty(): boolean {
+    return this.decorKey() !== this.savedDecor;
   }
 
   private snapshot(): string {
