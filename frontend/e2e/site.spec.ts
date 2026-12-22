@@ -64,3 +64,16 @@ test('home banner: next button moves to the next slide', async ({ page }) => {
   await page.getByRole('button', { name: 'Następny obraz' }).click();
   await expect(current).not.toHaveAttribute('aria-label', before!);
 });
+
+test.describe('home banner on a touch screen', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 390, height: 844 } });
+
+  test('„Wznów pokaz” really resumes the slide show', async ({ page }) => {
+    await page.goto('/');
+    await page.getByRole('button', { name: 'Wstrzymaj pokaz slajdów' }).tap();
+    const current = page.locator('app-banner-slider .dot[aria-current="true"]');
+    const before = await current.getAttribute('aria-label');
+    await page.getByRole('button', { name: 'Wznów pokaz slajdów' }).tap();
+    await expect(current).not.toHaveAttribute('aria-label', before!, { timeout: 9_000 });
+  });
+});

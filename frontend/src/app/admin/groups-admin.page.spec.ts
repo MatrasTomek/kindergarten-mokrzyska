@@ -1,8 +1,10 @@
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { providePrimeNG } from 'primeng/config';
+import { Dialog } from 'primeng/dialog';
 import { GroupsAdminPage } from './groups-admin.page';
 
 type Page = {
@@ -166,5 +168,64 @@ describe('GroupsAdminPage', () => {
     form.dispatchEvent(new Event('submit'));
     const req = http.expectOne((r) => r.method === 'POST');
     expect(req.request.body.name).toBe('Żabki');
+  });
+
+  function loaded() {
+    const ctx = setup();
+    ctx.http.expectOne('/api/admin/groups').flush([G]);
+    return ctx;
+  }
+
+  describe('closing the dialog (X, Esc, Anuluj)', () => {
+    const dialogOf = (f: ReturnType<typeof setup>['f']) => f.debugElement.query(By.directive(Dialog)).componentInstance as Dialog;
+    /** X i Esc w PrimeNG: close() najpierw samo chowa okno, potem emituje visibleChange. */
+    function pressX(f: ReturnType<typeof setup>['f']) {
+      dialogOf(f).close(new Event('click'));
+      f.detectChanges();
+    }
+
+    it('clean form closes at once, without a question', () => {
+      const { f, page } = loaded();
+      const confirm = vi.spyOn(TestBed.inject(ConfirmationService), 'confirm');
+      page.openEdit(G);
+      f.detectChanges();
+      pressX(f);
+      expect(confirm).not.toHaveBeenCalled();
+      expect(dialogOf(f).visible).toBe(false);
+    });
+
+    it('unsaved edits: asks, stays open until „Zamknij” is chosen', () => {
+      const { f, page } = loaded();
+      const confirm = vi.spyOn(TestBed.inject(ConfirmationService), 'confirm');
+      page.openEdit(G);
+      page.draft.name = 'Żabki 2';
+      f.detectChanges();
+      pressX(f);
+      expect(confirm).toHaveBeenCalledOnce();
+      expect(confirm.mock.calls[0][0].message).toContain('Masz niezapisane zmiany');
+      expect(dialogOf(f).visible).toBe(true);
+      confirm.mock.calls[0][0].accept!();
+      f.detectChanges();
+      expect(dialogOf(f).visible).toBe(false);
+    });
+
+    it('cannot be closed or replaced by another one while saving; the response closes its own dialog', () => {
+      const { f, http, page } = loaded();
+      const confirm = vi.spyOn(TestBed.inject(ConfirmationService), 'confirm');
+      page.openEdit(G);
+      page.draft.name = 'Żabki 2';
+      f.detectChanges();
+      page.save();
+      pressX(f);
+      expect(dialogOf(f).visible).toBe(true);
+      expect(confirm).not.toHaveBeenCalled();
+      page.openEdit({ ...G, id: 'g6', name: 'Inna' });
+      const req = http.expectOne((r) => r.method === 'PUT');
+      expect(req.request.url).toBe('/api/admin/groups/g5');
+      expect((page as unknown as { editId: string | null }).editId).toBe(G.id);
+      req.flush(G);
+      f.detectChanges();
+      expect(dialogOf(f).visible).toBe(false);
+    });
   });
 });

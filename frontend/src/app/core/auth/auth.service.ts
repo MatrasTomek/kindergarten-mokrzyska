@@ -1,8 +1,11 @@
-import { HttpClient } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse } from '@angular/common/http';
 import { computed, inject, Injectable, signal } from '@angular/core';
 import { finalize, firstValueFrom, map, Observable, shareReplay, tap } from 'rxjs';
 import { API } from '../config';
 import { AuthUser, LoginResponse } from '../models';
+
+/** Serwer jednoznacznie odrzucił sesję; brak sieci i 5xx nic o niej nie mówią. */
+export const isUnauthorized = (e: unknown): boolean => e instanceof HttpErrorResponse && e.status === 401;
 
 @Injectable({ providedIn: 'root' })
 export class AuthService {
@@ -33,22 +36,26 @@ export class AuthService {
     return this.refreshInFlight;
   }
 
+  /** false = brak sesji (401); inny błąd (sieć, 5xx) jest przekazywany dalej. */
   async ensureSession(): Promise<boolean> {
     if (this.token) return true;
     try {
       await firstValueFrom(this.refresh());
       return true;
-    } catch {
-      return false;
+    } catch (e) {
+      if (isUnauthorized(e)) return false;
+      throw e;
     }
   }
 
+  /** Błąd inny niż 401 = sesja na serwerze (ciasteczko) nadal działa, więc nie udajemy wylogowania. */
   async logout(): Promise<void> {
     try {
       await firstValueFrom(this.http.post(`${API}/auth/logout`, {}));
-    } finally {
-      this.clear();
+    } catch (e) {
+      if (!isUnauthorized(e)) throw e;
     }
+    this.clear();
   }
 
   clear(): void {

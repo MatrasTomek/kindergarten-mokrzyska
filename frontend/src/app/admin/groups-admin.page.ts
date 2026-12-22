@@ -9,6 +9,7 @@ import { Textarea } from 'primeng/textarea';
 import { AdminApi } from '../core/api/admin-api';
 import { apiErrorMessage } from '../core/api-error';
 import { Group, GroupInput } from '../core/models';
+import { confirmDiscard } from '../shared/confirm-discard';
 import { focusAfterConfirm } from '../shared/focus-after-confirm';
 
 @Component({
@@ -43,7 +44,7 @@ import { focusAfterConfirm } from '../shared/focus-after-confirm';
       <p aria-live="polite">Ładowanie…</p>
     }
 
-    <p-dialog [header]="editId ? 'Edytuj grupę' : 'Nowa grupa'" [(visible)]="dialog" [modal]="true" [style]="{ width: '32rem', maxWidth: '95vw' }" (onHide)="restoreFocus()">
+    <p-dialog [header]="editId ? 'Edytuj grupę' : 'Nowa grupa'" #dlg [visible]="dialog()" (visibleChange)="dlg.visible = true; requestClose()" [modal]="true" [style]="{ width: '32rem', maxWidth: '95vw' }" (onHide)="restoreFocus()">
       <form data-test="group-form" (ngSubmit)="save()">
         <div class="field">
           <label for="group-name">Nazwa <span aria-hidden="true">*</span><span class="sr-only">(wymagane)</span></label>
@@ -58,7 +59,7 @@ import { focusAfterConfirm } from '../shared/focus-after-confirm';
           <textarea pTextarea id="group-desc" name="description" rows="4" [(ngModel)]="draft.description"></textarea>
         </div>
         <div class="actions">
-          <p-button label="Anuluj" severity="secondary" [text]="true" (onClick)="dialog = false" />
+          <p-button label="Anuluj" severity="secondary" [text]="true" [disabled]="saving()" (onClick)="requestClose()" />
           <p-button type="submit" label="Zapisz" [disabled]="saving() || !draft.name?.trim()" [loading]="saving()" />
         </div>
       </form>
@@ -80,7 +81,8 @@ export class GroupsAdminPage {
   protected readonly groups = signal<Group[] | null>(null);
   protected readonly error = signal<string | null>(null);
   protected readonly saving = signal(false);
-  protected dialog = false;
+  protected readonly dialog = signal(false);
+  private baseline = '';
   protected editId: string | null = null;
   protected draft: GroupInput = { name: '', order: 0, description: '' };
   private readonly heading = viewChild<ElementRef<HTMLElement>>('heading');
@@ -91,17 +93,39 @@ export class GroupsAdminPage {
   }
 
   protected openNew(): void {
+    if (this.saving()) return;
     this.rememberOpener();
     this.editId = null;
     this.draft = { name: '', order: (this.groups()?.length ?? 0) + 1, description: '' };
-    this.dialog = true;
+    this.show();
   }
 
   protected openEdit(g: Group): void {
+    if (this.saving()) return;
     this.rememberOpener();
     this.editId = g.id;
     this.draft = { name: g.name, order: g.order, description: g.description };
-    this.dialog = true;
+    this.show();
+  }
+
+  /**
+   * Zamknięcie okna (X, Esc, Anuluj): przy niezapisanych zmianach pyta o zgodę, w trakcie zapisu nie działa.
+   * X i Esc: PrimeNG chowa okno, zanim zapyta, dlatego szablon najpierw je przywraca (dlg.visible = true).
+   */
+  protected requestClose(): void {
+    if (this.saving()) return;
+    if (this.snapshot() !== this.baseline) confirmDiscard(this.confirm, () => this.dialog.set(false));
+    else this.dialog.set(false);
+  }
+
+  private snapshot(): string {
+    return JSON.stringify(this.draft);
+  }
+
+  /** Pokazuje okno z wczytanymi polami; od tej chwili każda różnica to niezapisana zmiana. */
+  private show(): void {
+    this.baseline = this.snapshot();
+    this.dialog.set(true);
   }
 
   protected save(): void {
@@ -113,7 +137,7 @@ export class GroupsAdminPage {
     req.subscribe({
       next: () => {
         this.saving.set(false);
-        this.dialog = false;
+        this.dialog.set(false);
         this.messages.add({ severity: 'success', summary: 'Zapisano grupę' });
         this.load();
       },

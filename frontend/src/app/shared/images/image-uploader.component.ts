@@ -85,7 +85,7 @@ export function zdjeciaForm(n: number): string {
     .handle { cursor: move; display: inline-block; padding: .25rem; }
     .p-button:has(input:focus-visible) { outline: 3px solid #1d4ed8; outline-offset: 2px; }
     .grid img { width: 100%; height: 8rem; object-fit: cover; border-radius: .25rem; }
-    .grid input { width: 100%; box-sizing: border-box; margin-top: .25rem; }
+    .grid input { width: 100%; box-sizing: border-box; margin-top: .25rem; font-size: max(1rem, 16px); /* < 16px: iPhone przybliża stronę */ }
     .actions { display: flex; justify-content: space-between; }
   `,
 })

@@ -152,3 +152,63 @@ test('deleting a group: cancel returns focus to the button, confirm moves focus 
   await expect(page.getByRole('cell', { name })).toHaveCount(0);
   await expect(page.getByRole('heading', { level: 1, name: 'Grupy' })).toBeFocused();
 });
+
+test('a failed logout stays in the panel and its message fits a 320px phone', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 800 });
+  await login(page, ADMIN);
+  await page.route('**/api/auth/logout', (r) => r.abort());
+  await page.getByRole('button', { name: 'Wyloguj' }).click();
+  const toast = page.locator('.p-toast-message');
+  await expect(toast).toContainText('Nie udało się wylogować');
+  await expect(page).toHaveURL(/\/admin\/wpisy$/);
+  // Pozycja po animacji wejścia.
+  await expect.poll(async () => (await toast.boundingBox())!.x).toBeGreaterThanOrEqual(0);
+  const box = (await toast.boundingBox())!;
+  expect(box.x + box.width).toBeLessThanOrEqual(320);
+
+  await page.unroute('**/api/auth/logout');
+  await page.getByRole('button', { name: 'Wyloguj' }).click();
+  await page.waitForURL('**/admin/logowanie');
+});
+
+test('two people edit the same post: the second save is refused and the typed text stays', async ({ page, request }) => {
+  const headers = { Authorization: `Bearer ${await adminToken(request)}` };
+  const title = `Wspólny wpis ${Date.now()}`;
+  const data = { title, excerpt: '', body: '<p>Treść</p>', images: [], targets: { news: false, groupIds: [] }, status: 'draft' };
+  const post = await (await request.post('/api/admin/posts', { headers, data })).json();
+  await login(page, ADMIN);
+  await page.goto(`/admin/wpisy/${post.id}`);
+  await expect(page.getByLabel('Tytuł *')).toHaveValue(title);
+  // W tym czasie ktoś inny zapisuje ten sam wpis.
+  const other = await request.put(`/api/admin/posts/${post.id}`, { headers, data: { ...data, excerpt: 'Zmiana kogoś innego', version: post.version } });
+  expect(other.status()).toBe(200);
+
+  await page.getByLabel('Tytuł *').fill(`${title} — moja zmiana`);
+  const refused = page.waitForResponse((r) => r.request().method() === 'PUT' && r.url().endsWith(`/api/admin/posts/${post.id}`));
+  await page.getByRole('button', { name: 'Zapisz' }).click();
+  const response = await refused;
+  expect(response.status()).toBe(409);
+  await expect(page.locator('.p-toast-message')).toContainText((await response.json()).error.message);
+  await expect(page.getByLabel('Tytuł *')).toHaveValue(`${title} — moja zmiana`);
+  await page.getByRole('link', { name: 'Anuluj' }).click();
+  await expect(page.getByRole('alertdialog', { name: 'Niezapisane zmiany' })).toBeVisible();
+});
+
+test('group dialog: Esc and X with unsaved edits ask first, „Zostań” keeps the dialog and the text', async ({ page }) => {
+  await login(page, ADMIN);
+  await page.goto('/admin/grupy');
+  await page.getByRole('button', { name: 'Edytuj Pingwinki' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Edytuj grupę' });
+  const question = page.getByRole('alertdialog', { name: 'Niezapisane zmiany' });
+  await dialog.getByLabel('Opis').fill('Niezapisany opis');
+  for (const close of [() => page.keyboard.press('Escape'), () => dialog.locator('.p-dialog-close-button').click()]) {
+    await close();
+    await expect(question).toBeVisible();
+    await question.getByRole('button', { name: 'Zostań' }).click();
+    await expect(question).toBeHidden();
+    await expect(dialog.getByLabel('Opis')).toHaveValue('Niezapisany opis');
+  }
+  await page.keyboard.press('Escape');
+  await question.getByRole('button', { name: 'Zamknij', exact: true }).click();
+  await expect(dialog).toBeHidden();
+});

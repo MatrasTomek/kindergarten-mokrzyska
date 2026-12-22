@@ -1,9 +1,11 @@
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { signal } from '@angular/core';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { providePrimeNG } from 'primeng/config';
+import { Dialog } from 'primeng/dialog';
 import { AuthService } from '../core/auth/auth.service';
 import { UsersAdminPage } from './users-admin.page';
 
@@ -282,4 +284,57 @@ describe('UsersAdminPage', () => {
     (document.querySelector('form[data-test=user-form]') as HTMLFormElement).dispatchEvent(new Event('submit'));
     f.detectChanges();
   }
+
+  describe('closing the dialog (X, Esc, Anuluj)', () => {
+    const dialogOf = (f: ReturnType<typeof setup>['f']) => f.debugElement.query(By.directive(Dialog)).componentInstance as Dialog;
+    /** X i Esc w PrimeNG: close() najpierw samo chowa okno, potem emituje visibleChange. */
+    function pressX(f: ReturnType<typeof setup>['f']) {
+      dialogOf(f).close(new Event('click'));
+      f.detectChanges();
+    }
+
+    it('clean form closes at once, without a question', () => {
+      const { f, page } = setup();
+      const confirm = vi.spyOn(TestBed.inject(ConfirmationService), 'confirm');
+      page.openEdit(U2);
+      f.detectChanges();
+      pressX(f);
+      expect(confirm).not.toHaveBeenCalled();
+      expect(dialogOf(f).visible).toBe(false);
+    });
+
+    it('unsaved edits: asks, stays open until „Zamknij” is chosen', () => {
+      const { f, page } = setup();
+      const confirm = vi.spyOn(TestBed.inject(ConfirmationService), 'confirm');
+      page.openEdit(U2);
+      page.name = 'Inne nazwisko';
+      f.detectChanges();
+      pressX(f);
+      expect(confirm).toHaveBeenCalledOnce();
+      expect(confirm.mock.calls[0][0].message).toContain('Masz niezapisane zmiany');
+      expect(dialogOf(f).visible).toBe(true);
+      confirm.mock.calls[0][0].accept!();
+      f.detectChanges();
+      expect(dialogOf(f).visible).toBe(false);
+    });
+
+    it('cannot be closed or replaced by another one while saving; the response closes its own dialog', () => {
+      const { f, http, page } = setup();
+      const confirm = vi.spyOn(TestBed.inject(ConfirmationService), 'confirm');
+      page.openEdit(U2);
+      page.name = 'Inne nazwisko';
+      f.detectChanges();
+      page.save();
+      pressX(f);
+      expect(dialogOf(f).visible).toBe(true);
+      expect(confirm).not.toHaveBeenCalled();
+      page.openEdit(ME);
+      const req = http.expectOne((r) => r.method === 'PUT');
+      expect(req.request.url).toBe('/api/admin/users/u2');
+      expect((page as unknown as { editId: string | null }).editId).toBe(U2.id);
+      req.flush(U2);
+      f.detectChanges();
+      expect(dialogOf(f).visible).toBe(false);
+    });
+  });
 });

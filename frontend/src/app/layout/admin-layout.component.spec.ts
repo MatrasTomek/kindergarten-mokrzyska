@@ -1,7 +1,10 @@
 import { TestBed } from '@angular/core/testing';
-import { signal } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
+import { Component, signal } from '@angular/core';
 import { Router, provideRouter } from '@angular/router';
+import { RouterTestingHarness } from '@angular/router/testing';
 import { providePrimeNG } from 'primeng/config';
+import { unsavedChangesGuard } from '../admin/unsaved-changes.guard';
 import { AuthService } from '../core/auth/auth.service';
 import { AdminLayoutComponent } from './admin-layout.component';
 
@@ -49,23 +52,65 @@ describe('AdminLayoutComponent', () => {
   const logoutButton = (el: HTMLElement) =>
     [...el.querySelectorAll('header button')].find((b) => b.textContent?.includes('Wyloguj')) as HTMLButtonElement;
 
-  it('logout leaves the page first (unsaved-changes guard), then calls auth.logout', async () => {
-    const el = render(true);
-    const nav = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
-    logoutButton(el).click();
-    await new Promise((r) => setTimeout(r));
-    expect(nav).toHaveBeenCalledWith(['/admin/logowanie']);
-    expect(logout).toHaveBeenCalled();
-    expect(nav.mock.invocationCallOrder[0]).toBeLessThan(logout.mock.invocationCallOrder[0]);
-  });
+  describe('logout', () => {
+    @Component({ template: '<p>strona</p>' })
+    class PageStub { confirmLeave = confirmLeave; }
+    @Component({ template: '<p>logowanie</p>' })
+    class LoginStub {}
+    const confirmLeave = vi.fn(() => Promise.resolve(true));
 
-  it('stays logged in when the user chooses „Zostań” in the unsaved-changes dialog', async () => {
-    const el = render(true);
-    const nav = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(false);
-    logoutButton(el).click();
-    await new Promise((r) => setTimeout(r));
-    expect(nav).toHaveBeenCalledWith(['/admin/logowanie']);
-    expect(logout).not.toHaveBeenCalled();
+    async function open() {
+      logout.mockReset().mockResolvedValue(undefined);
+      confirmLeave.mockReset().mockResolvedValue(true);
+      TestBed.configureTestingModule({
+        providers: [
+          provideRouter([
+            { path: 'admin/logowanie', component: LoginStub },
+            { path: 'admin', component: AdminLayoutComponent, children: [{ path: 'wpisy', component: PageStub, canDeactivate: [unsavedChangesGuard] }] },
+          ]),
+          providePrimeNG(),
+          { provide: AuthService, useValue: { isAdmin: signal(true), user: signal({ name: 'Ola' }), logout } },
+        ],
+      });
+      const harness = await RouterTestingHarness.create('/admin/wpisy');
+      const el = harness.routeNativeElement!;
+      const click = async () => {
+        logoutButton(el).click();
+        await new Promise((r) => setTimeout(r));
+        harness.detectChanges();
+      };
+      return { el, click, router: TestBed.inject(Router) };
+    }
+
+    it('asks about unsaved changes once, ends the session, then goes to the login page', async () => {
+      const { click, router } = await open();
+      await click();
+      expect(logout).toHaveBeenCalledOnce();
+      expect(confirmLeave).toHaveBeenCalledOnce();
+      expect(router.url).toBe('/admin/logowanie');
+    });
+
+    it('stays logged in when the user chooses „Zostań” in the unsaved-changes dialog', async () => {
+      const { click, router } = await open();
+      confirmLeave.mockResolvedValue(false);
+      await click();
+      expect(logout).not.toHaveBeenCalled();
+      expect(router.url).toBe('/admin/wpisy');
+    });
+
+    it('a failed logout stays in the panel, shows an error and can be tried again', async () => {
+      const { el, click, router } = await open();
+      logout.mockRejectedValueOnce(new HttpErrorResponse({ status: 0 }));
+      await click();
+      expect(router.url).toBe('/admin/wpisy');
+      const toast = document.querySelector('p-toast')!;
+      expect(toast.textContent).toContain('Nie udało się wylogować');
+      expect(toast.textContent).toContain('Brak połączenia z serwerem');
+      expect(logoutButton(el).disabled).toBe(false);
+      await click();
+      expect(logout).toHaveBeenCalledTimes(2);
+      expect(router.url).toBe('/admin/logowanie');
+    });
   });
 
   it('includes the accessibility toolbar, so settings carried over from the public site can be changed', () => {

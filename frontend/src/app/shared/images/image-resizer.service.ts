@@ -1,9 +1,9 @@
 import { isPlatformBrowser } from '@angular/common';
 import { inject, Injectable, OnDestroy, PLATFORM_ID } from '@angular/core';
 import { resizeImage } from './image-resize';
+import { errorFromReply, ResizeReply } from './resize-reply';
 
 type Result = { image: Blob; thumb: Blob };
-type Reply = { id: number; ok: true; image: Blob; thumb: Blob } | { id: number; ok: false; error: string };
 
 @Injectable({ providedIn: 'root' })
 export class ImageResizer implements OnDestroy {
@@ -46,12 +46,12 @@ export class ImageResizer implements OnDestroy {
     };
     this.worker.onerror = fail;
     this.worker.onmessageerror = fail;
-    this.worker.onmessage = ({ data }: MessageEvent<Reply>) => {
+    this.worker.onmessage = ({ data }: MessageEvent<ResizeReply>) => {
       const p = this.pending.get(data.id);
       if (!p) return;
       this.pending.delete(data.id);
       if (data.ok) p.resolve({ image: data.image, thumb: data.thumb });
-      else p.reject(new Error(data.error));
+      else p.reject(errorFromReply(data));
     };
     return this.worker;
   }

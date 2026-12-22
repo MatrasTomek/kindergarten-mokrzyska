@@ -1,11 +1,13 @@
 import { DOCUMENT } from '@angular/common';
-import { Component, inject } from '@angular/core';
+import { Component, inject, signal, viewChild } from '@angular/core';
 import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { Button } from 'primeng/button';
 import { ConfirmDialog } from 'primeng/confirmdialog';
 import { Toast } from 'primeng/toast';
 import { A11yToolbarComponent } from '../a11y/a11y-toolbar.component';
+import { LEAVE_CONFIRMED, LeaveConfirmable } from '../admin/unsaved-changes.guard';
+import { apiErrorMessage } from '../core/api-error';
 import { AuthService } from '../core/auth/auth.service';
 
 @Component({
@@ -21,7 +23,7 @@ import { AuthService } from '../core/auth/auth.service';
       <strong class="title">Panel administracyjny</strong>
       <span class="spacer"></span>
       <span class="user">{{ auth.user()?.name }}</span>
-      <p-button label="Wyloguj" severity="secondary" size="small" (onClick)="logout()" />
+      <p-button label="Wyloguj" severity="secondary" size="small" [disabled]="loggingOut()" (onClick)="logout()" />
     </header>
     <div class="body">
       <nav aria-label="Menu panelu">
@@ -69,6 +71,9 @@ export class AdminLayoutComponent {
   protected readonly auth = inject(AuthService);
   private readonly router = inject(Router);
   private readonly doc = inject(DOCUMENT);
+  private readonly messages = inject(MessageService);
+  private readonly outlet = viewChild.required(RouterOutlet);
+  protected readonly loggingOut = signal(false);
 
   /** href="#main" z <base href="/"> nawigowałby na stronę główną — przenosimy fokus ręcznie. */
   protected skipToMain(event: Event): void {
@@ -77,11 +82,26 @@ export class AdminLayoutComponent {
   }
 
   /**
-   * Najpierw opuszczamy stronę (strażnik niezapisanych zmian może zapytać), dopiero potem kasujemy sesję:
-   * „Zostań” w oknie pytania = nadal zalogowany, edycja i zapis działają.
+   * Najpierw pytamy o niezapisane zmiany („Zostań” = nadal zalogowany), potem kończymy sesję, a stronę opuszczamy
+   * dopiero po udanym wylogowaniu: przy awarii zostają panel, wpisany tekst i przycisk do ponownej próby.
    */
   protected async logout(): Promise<void> {
-    if (!(await this.router.navigate(['/admin/logowanie']))) return;
-    await this.auth.logout().catch(() => undefined);
+    if (this.loggingOut()) return;
+    this.loggingOut.set(true);
+    try {
+      if (!(await this.confirmLeave())) return;
+      await this.auth.logout();
+      await this.router.navigate(['/admin/logowanie'], { info: LEAVE_CONFIRMED });
+    } catch (e) {
+      this.messages.add({ severity: 'error', summary: 'Nie udało się wylogować', detail: apiErrorMessage(e), life: 10_000 });
+    } finally {
+      this.loggingOut.set(false);
+    }
+  }
+
+  private confirmLeave(): Promise<boolean> {
+    const outlet = this.outlet();
+    const page = outlet.isActivated ? (outlet.component as Partial<LeaveConfirmable>) : null;
+    return page?.confirmLeave?.() ?? Promise.resolve(true);
   }
 }

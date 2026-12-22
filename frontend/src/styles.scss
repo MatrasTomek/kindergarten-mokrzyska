@@ -35,6 +35,8 @@ h1, h2, h3 { color: var(--app-text); line-height: 1.25; font-family: var(--font-
 
 .page { max-width: 72rem; margin: 0 auto; padding: 1.5rem 1rem 3rem; }
 .rich a, main p a { text-decoration: underline; }
+/* Długi adres albo słowo bez spacji łamie się, zamiast rozpychać stronę w bok. */
+.rich { overflow-wrap: anywhere; }
 .rich img { max-width: 100%; height: auto; }
 
 :focus-visible { outline: 3px solid #1d4ed8; outline-offset: 2px; }
@@ -46,6 +48,9 @@ h1, h2, h3 { color: var(--app-text); line-height: 1.25; font-family: var(--font-
 
 .skip-link { position: absolute; left: -9999px; top: 0; }
 .skip-link:focus { left: 1rem; top: 1rem; z-index: 2000; background: #fff; color: #000; padding: .5rem 1rem; border: 2px solid #000; }
+
+/* PrimeNG ma stałe 25rem: na telefonie i przy powiększonym tekście powiadomienie wychodziło poza ekran (2 × 20px odstępu). */
+.p-toast { max-width: calc(100vw - 40px); }
 
 /* --- pasek dostępności --- */
 html.a11y-readable {

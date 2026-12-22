@@ -1,5 +1,6 @@
 import { isPlatformBrowser } from '@angular/common';
-import { Component, DestroyRef, effect, inject, input, PLATFORM_ID, signal } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
+import { Component, computed, DestroyRef, effect, inject, input, PLATFORM_ID, signal } from '@angular/core';
 import { AbstractControl, FormControl, FormGroup, ReactiveFormsModule, ValidationErrors, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { ConfirmationService, MessageService } from 'primeng/api';
@@ -45,6 +46,8 @@ const requiredTrimmed = (c: AbstractControl): ValidationErrors | null =>
         <p>{{ msg }}</p>
         <a routerLink="/admin/wpisy">Wróć do listy wpisów</a>
       </div>
+    } @else if (!ready()) {
+      <p aria-live="polite">Ładowanie…</p>
     } @else {
     <form [formGroup]="form" (ngSubmit)="save()" class="form">
       <p id="required-hint" class="info">Pola oznaczone * są wymagane</p>
@@ -125,6 +128,11 @@ export class PostEditorPage {
   protected readonly saving = signal(false);
   protected readonly uploading = signal(false);
   protected readonly loadError = signal<string | null>(null);
+  /** Id wpisu, którego treść jest w formularzu (nowy wpis: undefined); null = trwa wczytywanie albo się nie udało. */
+  private readonly loadedId = signal<string | null | undefined>(undefined);
+  /** Bez tego zapis pustego formularza przed końcem wczytywania skasowałby treść wpisu. */
+  protected readonly ready = computed(() => this.loadedId() === this.id());
+  private version = 0;
   private baseline = '';
 
   constructor() {
@@ -134,12 +142,15 @@ export class PostEditorPage {
       const id = this.id();
       if (!id) return;
       this.loadError.set(null);
+      this.loadedId.set(null);
       // Odpowiedź dla poprzedniego :id jest anulowana, gdy id się zmieni.
       const sub = this.api.post(id).subscribe({
         next: (p) => {
           this.form.setValue({ title: p.title, excerpt: p.excerpt, body: p.body, news: p.targets.news, groupIds: p.targets.groupIds, status: p.status });
           this.images.set(p.images);
+          this.version = p.version;
           this.baseline = this.snapshot();
+          this.loadedId.set(id);
         },
         error: (e) => this.loadError.set(apiErrorMessage(e)),
       });
@@ -162,7 +173,7 @@ export class PostEditorPage {
   }
 
   private isDirty(): boolean {
-    return this.snapshot() !== this.baseline;
+    return this.uploading() || this.snapshot() !== this.baseline;
   }
 
   confirmLeave(): Promise<boolean> {
@@ -181,19 +192,29 @@ export class PostEditorPage {
   }
 
   protected save(): void {
-    if (this.form.invalid || this.uploading() || this.saving()) return;
+    if (!this.ready() || this.form.invalid || this.uploading() || this.saving()) return;
     const input = buildPostInput(this.form.getRawValue(), this.images());
     const id = this.id();
+    const sent = this.snapshot();
     this.saving.set(true);
-    (id ? this.api.updatePost(id, input) : this.api.createPost(input)).subscribe({
-      next: () => {
-        this.baseline = this.snapshot();
+    (id ? this.api.updatePost(id, { ...input, version: this.version }) : this.api.createPost(input)).subscribe({
+      next: (saved) => {
+        if (id) {
+          // Tekst dopisany w trakcie zapisu jest nadal niezapisany: strażnik zapyta, a po „Zostań” można zapisać ponownie.
+          this.version = saved.version;
+          this.baseline = sent;
+          this.saving.set(false);
+        } else {
+          this.baseline = this.snapshot();
+        }
         this.messages.add({ severity: 'success', summary: 'Wpis zapisany' });
         void this.router.navigate(['/admin/wpisy']);
       },
       error: (e) => {
         this.saving.set(false);
-        this.messages.add({ severity: 'error', summary: apiErrorMessage(e), life: 8000 });
+        // Konflikt edycji: wpisany tekst zostaje w formularzu, a komunikat czeka, aż użytkownik go zamknie.
+        const conflict = e instanceof HttpErrorResponse && e.status === 409;
+        this.messages.add({ severity: 'error', summary: apiErrorMessage(e), ...(conflict ? { sticky: true } : { life: 8000 }) });
       },
     });
   }
@@ -209,6 +230,7 @@ export class PostEditorPage {
       acceptButtonProps: { severity: 'danger' },
       accept: () => this.api.deletePost(id).subscribe({
         next: () => {
+          this.uploading.set(false);
           this.baseline = this.snapshot();
           void this.router.navigate(['/admin/wpisy']);
         },

@@ -1,5 +1,5 @@
 import { TestBed } from '@angular/core/testing';
-import { HttpClient, provideHttpClient, withInterceptors } from '@angular/common/http';
+import { HttpClient, HttpErrorResponse, provideHttpClient, withInterceptors } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { provideRouter, Router } from '@angular/router';
 import { authInterceptor } from './auth.interceptor';
@@ -56,6 +56,19 @@ describe('authInterceptor', () => {
     expect(failed).toBe(true);
     expect(auth.user()).toBeNull();
     expect(navigate).toHaveBeenCalledWith(['/admin/logowanie']);
+  });
+
+  it.each([[0, 'brak sieci'], [503, 'błąd serwera']])('keeps the session and passes the error on when refresh ends with %i (%s)', (status) => {
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    let error: HttpErrorResponse | undefined;
+    http.get('/api/admin/me').subscribe({ error: (e) => (error = e) });
+    ctrl.expectOne('/api/admin/me').flush(null, { status: 401, statusText: 'Unauthorized' });
+    const refresh = ctrl.expectOne('/api/auth/refresh');
+    if (status === 0) refresh.error(new ProgressEvent('error'));
+    else refresh.flush(null, { status, statusText: 'x' });
+    expect(error?.status).toBe(status);
+    expect(auth.user()).not.toBeNull();
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   it('does not retry twice when the retried request is 401 again', () => {

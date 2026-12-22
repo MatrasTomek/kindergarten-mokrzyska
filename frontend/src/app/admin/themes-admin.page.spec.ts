@@ -1,8 +1,10 @@
 import { TestBed } from '@angular/core/testing';
+import { By } from '@angular/platform-browser';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { providePrimeNG } from 'primeng/config';
+import { Dialog } from 'primeng/dialog';
 import { decorTheme } from '../theme/decor-catalog';
 import { DEFAULT_THEMES } from '../theme/default-themes';
 import { ThemeService } from '../theme/theme.service';
@@ -159,6 +161,48 @@ describe('ThemesAdminPage', () => {
     expect(ts.load).toHaveBeenCalled();
   });
 
+  it('invalid hex: field error, save blocked, valid value clears it', () => {
+    const { f, http, page } = setup();
+    flushInitial(http);
+    page.openEdit(special);
+    f.detectChanges();
+    const save = () => [...document.querySelectorAll('form[data-test=theme-form] button')].find((b) => b.textContent?.includes('Zapisz')) as HTMLButtonElement;
+    const hex = () => document.querySelector('form[data-test=theme-form] input[aria-label="Odcień 700 – kod #rrggbb"]') as HTMLInputElement;
+    page.setColor('700', '#12');
+    f.detectChanges();
+    expect(hex().getAttribute('aria-invalid')).toBe('true');
+    expect(document.getElementById(hex().getAttribute('aria-describedby')!)!.textContent).toContain('#rrggbb');
+    expect(save().disabled).toBe(true);
+    page.saveTheme();
+    http.expectNone((r) => r.method === 'PUT');
+    page.setColor('700', '#112233');
+    f.detectChanges();
+    expect(hex().getAttribute('aria-invalid')).toBeNull();
+    expect(save().disabled).toBe(false);
+    page.saveTheme();
+    expect(http.expectOne((r) => r.method === 'PUT').request.body.palette['700']).toBe('#112233');
+  });
+
+  it('an invalid hex from a previous dialog does not leak into the next one', () => {
+    const { f, http, page } = setup();
+    flushInitial(http);
+    page.openEdit(special);
+    page.setColor('700', 'zle');
+    page.openNew();
+    f.detectChanges();
+    expect(document.querySelector('form[data-test=theme-form] [aria-invalid=true]')).toBeNull();
+  });
+
+  it('always reloads the active theme after saving, also without a preview', () => {
+    const ts = { apply: vi.fn(), load: vi.fn().mockResolvedValue(undefined) };
+    const { http, page } = setup(ts);
+    flushInitial(http);
+    page.openEdit(special);
+    page.saveTheme();
+    http.expectOne((r) => r.method === 'PUT').flush(special);
+    expect(ts.load).toHaveBeenCalledTimes(1);
+  });
+
   describe('holiday decor', () => {
     const puts = (http: HttpTestingController, url: string) => http.match((r) => r.method === 'PUT' && r.url === url);
 
@@ -231,6 +275,65 @@ describe('ThemesAdminPage', () => {
       page.saveDecor();
       puts(http, '/api/admin/decor')[0].flush({ error: { message: 'Wybierz istniejący motyw świąteczny.' } }, { status: 400, statusText: 'x' });
       expect(add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error' }));
+    });
+  });
+
+  function loaded() {
+    const ctx = setup();
+    flushInitial(ctx.http);
+    return ctx;
+  }
+
+  describe('closing the dialog (X, Esc, Anuluj)', () => {
+    const dialogOf = (f: ReturnType<typeof setup>['f']) => f.debugElement.query(By.directive(Dialog)).componentInstance as Dialog;
+    /** X i Esc w PrimeNG: close() najpierw samo chowa okno, potem emituje visibleChange. */
+    function pressX(f: ReturnType<typeof setup>['f']) {
+      dialogOf(f).close(new Event('click'));
+      f.detectChanges();
+    }
+
+    it('clean form closes at once, without a question', () => {
+      const { f, page } = loaded();
+      const confirm = vi.spyOn(TestBed.inject(ConfirmationService), 'confirm');
+      page.openEdit(special);
+      f.detectChanges();
+      pressX(f);
+      expect(confirm).not.toHaveBeenCalled();
+      expect(dialogOf(f).visible).toBe(false);
+    });
+
+    it('unsaved edits: asks, stays open until „Zamknij” is chosen', () => {
+      const { f, page } = loaded();
+      const confirm = vi.spyOn(TestBed.inject(ConfirmationService), 'confirm');
+      page.openEdit(special);
+      page.draftName = 'Inna nazwa';
+      f.detectChanges();
+      pressX(f);
+      expect(confirm).toHaveBeenCalledOnce();
+      expect(confirm.mock.calls[0][0].message).toContain('Masz niezapisane zmiany');
+      expect(dialogOf(f).visible).toBe(true);
+      confirm.mock.calls[0][0].accept!();
+      f.detectChanges();
+      expect(dialogOf(f).visible).toBe(false);
+    });
+
+    it('cannot be closed or replaced by another one while saving; the response closes its own dialog', () => {
+      const { f, http, page } = loaded();
+      const confirm = vi.spyOn(TestBed.inject(ConfirmationService), 'confirm');
+      page.openEdit(special);
+      page.draftName = 'Inna nazwa';
+      f.detectChanges();
+      page.saveTheme();
+      pressX(f);
+      expect(dialogOf(f).visible).toBe(true);
+      expect(confirm).not.toHaveBeenCalled();
+      page.openEdit({ ...special, id: 't8' });
+      const req = http.expectOne((r) => r.method === 'PUT');
+      expect(req.request.url).toBe('/api/admin/themes/t9');
+      expect((page as unknown as { editing: { id: string } }).editing.id).toBe(special.id);
+      req.flush(special);
+      f.detectChanges();
+      expect(dialogOf(f).visible).toBe(false);
     });
   });
 });

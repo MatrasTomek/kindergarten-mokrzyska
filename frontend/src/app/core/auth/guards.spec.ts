@@ -1,7 +1,7 @@
 import { TestBed } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { ActivatedRouteSnapshot, provideRouter, RouterStateSnapshot, UrlTree } from '@angular/router';
+import { ActivatedRouteSnapshot, provideRouter, RedirectCommand, RouterStateSnapshot, UrlTree } from '@angular/router';
 import { adminGuard, authGuard } from './guards';
 import { AuthService } from './auth.service';
 
@@ -21,6 +21,16 @@ describe('guards', () => {
     const result = TestBed.runInInjectionContext(() => authGuard(route, state)) as Promise<boolean | UrlTree>;
     TestBed.inject(HttpTestingController).expectOne('/api/auth/refresh').flush(null, { status: 401, statusText: 'x' });
     expect(String(await result)).toBe('/admin/logowanie');
+  });
+
+  it('authGuard on a server failure shows the login page with the reason, keeping the address (reload tries again)', async () => {
+    const result = TestBed.runInInjectionContext(() => authGuard(route, state)) as Promise<unknown>;
+    TestBed.inject(HttpTestingController).expectOne('/api/auth/refresh').error(new ProgressEvent('error'));
+    const redirect = (await result) as RedirectCommand;
+    expect(redirect).toBeInstanceOf(RedirectCommand);
+    expect(String(redirect.redirectTo)).toBe('/admin/logowanie');
+    expect(redirect.navigationBehaviorOptions?.skipLocationChange).toBe(true);
+    expect(redirect.navigationBehaviorOptions?.info).toEqual({ loginError: expect.stringContaining('Brak połączenia z serwerem') });
   });
 
   it('adminGuard sends user role to posts', async () => {

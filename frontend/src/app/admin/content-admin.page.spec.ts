@@ -6,7 +6,7 @@ import { HttpTestingController, provideHttpClientTesting } from '@angular/common
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { providePrimeNG } from 'primeng/config';
 import { Dialog } from 'primeng/dialog';
-import { ContentItem, PostImage } from '../core/models';
+import { AdminContentItem, PostImage } from '../core/models';
 import { ImageUploaderComponent } from '../shared/images/image-uploader.component';
 import { RichTextComponent } from '../shared/rich-text.component';
 import { ContentAdminPage } from './content-admin.page';
@@ -20,17 +20,17 @@ class UploaderStub {
 }
 
 type Page = {
-  selectPage: (p: string) => void; openNew: () => void; openEdit: (i: ContentItem) => void; uploadPdf: (f: File) => void;
-  draft: { title: string; body: string; images: PostImage[]; attachments: unknown[] }; save: () => void; remove: (i: ContentItem) => void;
+  selectPage: (p: string) => void; openNew: () => void; openEdit: (i: AdminContentItem) => void; uploadPdf: (f: File) => void;
+  draft: { title: string; body: string; images: PostImage[]; attachments: unknown[] }; save: () => void; remove: (i: AdminContentItem) => void;
   requestClose: () => void; confirmLeave: () => Promise<boolean>; dialog: () => boolean;
 };
 
-const ITEM: ContentItem = {
+const ITEM: AdminContentItem = {
   id: 'c1', page: 'dla-rodzicow', title: 'Opłaty', body: '<p>Stary <b>tekst</b></p>', attachments: [{ file: 'docs/x.pdf', name: 'x.pdf', size: 2048 }],
-  images: [{ file: 'content/a.webp', thumb: 'content/a_t.webp', w: 10, h: 10, alt: '' }], order: 3, status: 'draft', updatedAt: '2026-01-01',
+  images: [{ file: 'content/a.webp', thumb: 'content/a_t.webp', w: 10, h: 10, alt: '' }], order: 3, status: 'draft', updatedAt: '2026-01-01', version: 7,
 };
 
-function setup(items: ContentItem[] = []) {
+function setup(items: AdminContentItem[] = []) {
   TestBed.configureTestingModule({
     imports: [ContentAdminPage],
     providers: [provideHttpClient(), provideHttpClientTesting(), providePrimeNG(), MessageService, ConfirmationService],
@@ -260,6 +260,47 @@ describe('ContentAdminPage', () => {
     expect(ev()).toBe(false);
     page.draft.title = 'x';
     expect(ev()).toBe(true);
+  });
+
+  it('sends the version from the list; on 409 keeps the dialog, the text and shows the API message', () => {
+    const { f, http, page, confirm } = setup([ITEM]);
+    page.openEdit(ITEM);
+    page.draft.title = 'Mój tekst';
+    page.save();
+    const req = http.expectOne((r) => r.method === 'PUT' && r.url === '/api/admin/content/c1');
+    expect(req.request.body.version).toBe(7);
+    req.flush({ error: { code: 'EDIT_CONFLICT', message: 'Ktoś inny zmienił ten element.' } }, { status: 409, statusText: 'Conflict' });
+    f.detectChanges();
+    expect(page.dialog()).toBe(true);
+    expect(page.draft.title).toBe('Mój tekst');
+    expect(f.nativeElement.querySelector('[data-test=save-error]').textContent).toContain('Ktoś inny zmienił ten element.');
+    const spy = vi.spyOn(confirm, 'confirm');
+    page.requestClose();
+    expect(spy).toHaveBeenCalledOnce();
+  });
+
+  it('photos still uploading count as unsaved changes', async () => {
+    const { f, page, confirm } = setup();
+    page.openNew();
+    f.detectChanges();
+    (f.debugElement.query(By.directive(UploaderStub)).componentInstance as UploaderStub).busyChange.emit(true);
+    const spy = vi.spyOn(confirm, 'confirm').mockImplementation((c) => { c.reject?.(); return confirm; });
+    expect(await page.confirmLeave()).toBe(false);
+    page.requestClose();
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(page.dialog()).toBe(true);
+  });
+
+  it('X/Esc with unsaved changes: PrimeNG really keeps the dialog on screen after „Zostań”', () => {
+    const { f, page, confirm } = setup();
+    vi.spyOn(confirm, 'confirm').mockImplementation((c) => { c.reject?.(); return confirm; });
+    page.openNew();
+    page.draft.title = 'x';
+    f.detectChanges();
+    const dialog = f.debugElement.query(By.directive(Dialog)).componentInstance as Dialog;
+    dialog.close(new Event('click'));
+    f.detectChanges();
+    expect(dialog.visible).toBe(true);
   });
 
   it('protects Esc/X: the dialog visibleChange(false) asks when dirty', () => {
