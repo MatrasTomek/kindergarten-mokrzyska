@@ -8,6 +8,13 @@ on:
 
 jobs:
     pr_agent_job:
+        # Komentarz może napisać każdy, a zadanie ma sekret Copilota i prawo zapisu w PR: polecenia („/review” itp.)
+        # tylko w PR i tylko od osób z dostępem do repozytorium. Zdarzenia pull_request działają jak dotąd.
+        if: >-
+            github.event_name == 'pull_request' ||
+            (github.event.issue.pull_request &&
+            startsWith(github.event.comment.body, '/') &&
+            contains(fromJSON('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association))
         runs-on: ubuntu-latest
         permissions:
             issues: write
@@ -28,7 +35,7 @@ jobs:
                   mkdir -p "$GITHUB_WORKSPACE/.copilot"
                   printf '%s' "$COPILOT_ACCESS_TOKEN" > "$GITHUB_WORKSPACE/.copilot/access-token"
             - name: PR Agent action
-              uses: Codium-ai/pr-agent@main
+              uses: Codium-ai/pr-agent@e34269a5faca6de7c5ef29b0a8eee417ee3019d0 # v0.51.0
               env:
                   GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
                   CONFIG.MODEL: 'github_copilot/gpt-4.1'
