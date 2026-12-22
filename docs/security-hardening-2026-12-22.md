@@ -43,6 +43,8 @@ The local MongoDB container needs a raised open file limit (`docker-compose.yml`
 PHPUnit. Playwright can show a blank page with `ERR_NETWORK_CHANGED` when any Docker container on the machine
 starts or stops during the run: this is Chromium reacting to the network interface, not the site.
 
+Playwright uses its own port 4310 and refuses to reuse a running server: on 4300 it once tested another project's preview.
+
 ## Release
 
 No data migration and no new settings. Upload the whole package as in `deploy.md`. Not checked here: the real
