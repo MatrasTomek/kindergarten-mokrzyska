@@ -138,6 +138,7 @@ export class PostEditorPage implements LeaveConfirmable {
   /** Wpis na serwerze: wczytany albo właśnie utworzony. Jest = kolejny zapis to PUT, a nie drugi taki sam wpis. */
   protected readonly existing = signal<{ id: string; version: number } | null>(null);
   private readonly newId = newId();
+  private attempt = 0;
   private baseline = '';
   readonly confirmLeave = protectUnsaved(() => this.isDirty());
 
@@ -179,7 +180,7 @@ export class PostEditorPage implements LeaveConfirmable {
     const existing = this.existing();
     const sent = this.snapshot();
     this.saving.set(true);
-    (existing ? this.api.updatePost(existing.id, { ...input, version: existing.version }) : this.api.createPost({ id: this.newId, ...input })).subscribe({
+    (existing ? this.api.updatePost(existing.id, { ...input, version: existing.version }) : this.api.createPost({ id: this.newId, attempt: ++this.attempt, ...input })).subscribe({
       next: (saved) => {
         // Zmiany z czasu zapisywania są nadal niezapisane: strażnik zapyta, a po „Zostań” można zapisać ponownie.
         this.existing.set({ id: saved.id, version: saved.version });

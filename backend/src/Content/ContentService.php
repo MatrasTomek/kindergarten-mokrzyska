@@ -26,8 +26,8 @@ final class ContentService
     }
 
     /**
-     * Formularz nadaje nowemu elementowi `id` i ponawia zapis z tym samym: jeśli pierwszy się udał, a telefon tylko
-     * zgubił odpowiedź, drugi poprawia zapisany element (o ile nikt go w międzyczasie nie zmienił), a nie tworzy kopię.
+     * Formularz nadaje nowemu elementowi `id` i ponawia zapis z tym samym `id` oraz kolejnym numerem próby: jeśli
+     * poprzedni się udał, a telefon tylko zgubił odpowiedź, element zostaje poprawiony zamiast powstać drugi raz.
      *
      * @param array<string,mixed> $in
      * @return array<string,mixed>
@@ -35,28 +35,46 @@ final class ContentService
     public function create(array $in): array
     {
         $id = Input::newId($in) ?? new ObjectId();
-        if ($this->items->findById($id) !== null) {
-            return $this->update($id, ['version' => 1] + $in);
+        $attempt = Input::int($in, 'attempt', 1);
+        if ($stored = $this->items->findById($id)) {
+            return $this->repeatedCreate($stored, $in, $attempt);
         }
         $doc = ['_id' => $id] + $this->validate($in, $id);
         $doc['version'] = 1;
+        $doc['createAttempt'] = $attempt;
         $doc['createdAt'] = $doc['updatedAt'] = Dates::now($this->clock);
         try {
             $this->items->insert($doc);
         } catch (BulkWriteException $e) {
-            if (!Database::isDuplicateKey($e)) {
-                throw $e;
-            }
-            return $this->update($id, ['version' => 1] + $in); // pierwszy zapis skończył się w trakcie tego
+            // Inna próba skończyła się w trakcie tej.
+            $stored = Database::isDuplicateKey($e) ? $this->items->findById($id) : null;
+            return $this->repeatedCreate($stored ?? throw $e, $in, $attempt);
         }
         return $doc;
     }
 
     /**
+     * Element z tym `id` już jest. Nowsza próba tego samego formularza go poprawia. Spóźniona nie może cofnąć nowszego
+     * tekstu ani skasować zdjęć, a po zwykłej edycji (createAttempt = null) to już cudza zmiana.
+     *
+     * @param array<string,mixed> $stored
      * @param array<string,mixed> $in
      * @return array<string,mixed>
      */
-    public function update(ObjectId $id, array $in): array
+    private function repeatedCreate(array $stored, array $in, int $attempt): array
+    {
+        if (($stored['createAttempt'] ?? PHP_INT_MAX) < $attempt) {
+            return $this->update($stored['_id'], ['version' => $stored['version']] + $in, $attempt);
+        }
+        return $this->isAlreadySaved($stored, $in, $stored['_id']) ? $stored : throw ApiException::editConflict();
+    }
+
+    /**
+     * @param array<string,mixed> $in
+     * @param int|null $attempt numer próby, gdy to ponowiony zapis nowego elementu; null = zwykła edycja
+     * @return array<string,mixed>
+     */
+    public function update(ObjectId $id, array $in, ?int $attempt = null): array
     {
         $old = $this->items->findById($id) ?? throw ApiException::notFound();
         $version = (int) ($old['version'] ?? 0);
@@ -66,6 +84,7 @@ final class ContentService
         }
         $set = $this->validate($in, $id);
         $set['updatedAt'] = Dates::now($this->clock);
+        $set['createAttempt'] = $attempt;
         // Pliki usuwamy dopiero po udanym zapisie: konflikt nie może skasować cudzych załączników.
         if (!$this->items->update($id, $set, $version)) {
             throw ApiException::editConflict();

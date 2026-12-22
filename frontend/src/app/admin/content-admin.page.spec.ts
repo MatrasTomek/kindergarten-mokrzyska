@@ -59,7 +59,7 @@ describe('ContentAdminPage', () => {
 
     const req = http.expectOne((r) => r.method === 'POST' && r.url === '/api/admin/content');
     expect(req.request.body).toEqual({
-      id: expect.stringMatching(/^[0-9a-f]{24}$/), page: 'dokumenty', title: 'Statut', body: '', attachments: [{ file: 'docs/a.pdf', name: 'Statut.pdf', size: 4 }],
+      id: expect.stringMatching(/^[0-9a-f]{24}$/), attempt: 1, page: 'dokumenty', title: 'Statut', body: '', attachments: [{ file: 'docs/a.pdf', name: 'Statut.pdf', size: 4 }],
       images: [], order: 1, status: 'published',
     });
   });
@@ -141,12 +141,25 @@ describe('ContentAdminPage', () => {
     page.save();
     const again = http.expectOne((r) => r.method === 'POST');
     expect(again.request.body.id).toBe(first.request.body.id);
+    expect(again.request.body.attempt).toBe(2);
     again.flush({ ...ITEM, page: 'dla-rodzicow' });
 
     page.openNew();
     page.draft.title = 'Inny';
     page.save();
     expect(http.expectOne((r) => r.method === 'POST').request.body.id).not.toBe(first.request.body.id);
+  });
+
+  it('response lost: cancelling reloads the list, because the item may have been saved', () => {
+    const { http, page, confirm } = setup();
+    vi.spyOn(confirm, 'confirm').mockImplementation((c) => { c.accept?.(); return confirm; });
+    page.openNew();
+    page.draft.title = 'T';
+    page.save();
+    http.expectOne((r) => r.method === 'POST').error(new ProgressEvent('error'));
+    page.requestClose();
+    expect(page.dialog()).toBe(false);
+    http.expectOne('/api/admin/content?page=dla-rodzicow').flush([]);
   });
 
   it('closes dialog and reloads after successful save', () => {

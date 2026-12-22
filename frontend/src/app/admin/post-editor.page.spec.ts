@@ -74,7 +74,7 @@ describe('PostEditorPage', () => {
     const req = http.expectOne('/api/admin/posts');
     expect(req.request.method).toBe('POST');
     expect(req.request.body).toEqual({
-      id: expect.stringMatching(/^[0-9a-f]{24}$/), title: 'Jesienny spacer', excerpt: 'Krótko', body: '<p>Treść</p>', images: [],
+      id: expect.stringMatching(/^[0-9a-f]{24}$/), attempt: 1, title: 'Jesienny spacer', excerpt: 'Krótko', body: '<p>Treść</p>', images: [],
       targets: { news: true, groupIds: ['g1'] }, status: 'published',
     });
     req.flush({ id: 'p1' });

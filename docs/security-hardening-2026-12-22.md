@@ -21,7 +21,7 @@ produced the findings; each fix started with a failing test and went through a s
 | Phones: page scrolled sideways at 125/150% text, error messages cut off, iPhone zoom in small fields, banner did not resume after a tap | CSS and pointer handling |
 | Footer link contrast below WCAG AA on every page | inherits the footer colour |
 | Images with fixed names were cached for a year; `.ovhconfig` was publicly readable | a year only for hashed names, a day otherwise; dotfiles denied except `/.well-known` |
-| Lost response to creating a post or content item: saving again created a second one | the form assigns the `id`; a repeated `POST` updates the stored item, or returns 409 if someone else changed it |
+| Lost response to creating a post or content item: saving again created a second one | the form assigns the `id` and an attempt number; a later attempt updates the stored item, a late older one gets 409 (review finding: it would have undone the corrected text and deleted photos), and so does any attempt after someone else's edit |
 | Unsaved choice of theme or decorations was dropped on leaving the page and after saving a theme in the dialog | covered by the same guard; reloading the list keeps the choice |
 | Banner images exceeded the size budget (up to 376 kB) | 9 files recompressed to at most 120/180/250 kB for 768/1280/1920 px |
 | `pr_agent.yml`: any GitHub user's comment started a job holding a secret; action followed a moving branch | maintainers' `/` comments on pull requests only, pinned SHA |

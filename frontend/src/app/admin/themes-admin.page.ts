@@ -1,6 +1,6 @@
 import { Component, computed, DestroyRef, ElementRef, inject, signal, viewChild } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { forkJoin } from 'rxjs';
+import { forkJoin, Subscription } from 'rxjs';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { Button } from 'primeng/button';
 import { Dialog } from 'primeng/dialog';
@@ -164,6 +164,9 @@ export class ThemesAdminPage implements LeaveConfirmable {
   /** Stan na serwerze: różnica od wyboru na stronie = niezapisana zmiana. */
   private savedSettings: Settings = { ...this.settings };
   private savedDecor: DecorKey | null = null;
+  private loading?: Subscription;
+  /** Liczba udanych zapisów wyboru: lista zamówiona przed zapisem może mieć stary wybór. */
+  private saves = 0;
   protected readonly dialog = signal(false);
   private baseline = '';
   readonly confirmLeave = protectUnsaved(() => this.isDialogDirty() || this.isSettingsDirty() || this.isDecorDirty());
@@ -187,8 +190,11 @@ export class ThemesAdminPage implements LeaveConfirmable {
 
   protected load(): void {
     this.error.set(null);
-    forkJoin({ themes: this.api.themes(), settings: this.api.settings(), decor: this.api.decor() }).subscribe({
+    this.loading?.unsubscribe();
+    const saves = this.saves;
+    this.loading = forkJoin({ themes: this.api.themes(), settings: this.api.settings(), decor: this.api.decor() }).subscribe({
       next: ({ themes, settings, decor }) => {
+        if (saves !== this.saves) return this.load();
         this.themes.set(themes);
         // Lista wczytuje się też po zapisie albo usunięciu motywu: niezapisany wybór zostaje, chyba że ten motyw zniknął.
         const picked = normalized(this.settings).manualThemeId;
@@ -239,6 +245,7 @@ export class ThemesAdminPage implements LeaveConfirmable {
     this.api.saveSettings(body).subscribe({
       next: (s) => {
         this.settingsSaving.set(false);
+        this.saves++;
         this.savedSettings = body;
         if (!this.isSettingsDirty()) this.settings = { ...s }; // inaczej: wybór zmieniony w trakcie zapisu
         this.savedSettings = s;
@@ -261,6 +268,7 @@ export class ThemesAdminPage implements LeaveConfirmable {
       next: (d) => {
         this.decorSaving.set(false);
         if (this.decorKey() === sent) this.decorKey.set(d.decorKey);
+        this.saves++;
         this.savedDecor = d.decorKey;
         this.messages.add({ severity: 'success', summary: 'Zapisano motyw świąteczny' });
         void this.themeService.load();

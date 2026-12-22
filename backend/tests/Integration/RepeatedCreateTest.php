@@ -6,9 +6,11 @@ namespace Tests\Integration;
 use App\Content\ContentRepository;
 use App\Content\ContentService;
 use App\Group\GroupRepository;
+use App\Http\ApiException;
 use App\Http\AuthUser;
 use App\Post\PostRepository;
 use App\Post\PostService;
+use App\Support\Clock;
 use App\Support\HtmlSanitizer;
 use App\Upload\UploadService;
 use MongoDB\BSON\ObjectId;
@@ -49,7 +51,7 @@ final class RepeatedCreateTest extends ApiTestCase
         $first = $this->json($this->request('POST', $url, $input, $t));
         self::assertSame(self::ID, $first['id']);
 
-        $res = $this->request('POST', $url, ['title' => 'Poprawiony'] + $input, $t);
+        $res = $this->request('POST', $url, ['title' => 'Poprawiony', 'attempt' => 2] + $input, $t);
         self::assertSame(201, $res->getStatusCode());
         $again = $this->json($res);
         self::assertSame([self::ID, 'Poprawiony', 2], [$again['id'], $again['title'], $again['version']]);
@@ -65,8 +67,37 @@ final class RepeatedCreateTest extends ApiTestCase
         $this->request('POST', $url, $input, $t);
         $this->request('PUT', "$url/" . self::ID, ['title' => 'Cudza zmiana', 'version' => 1] + $input, $t);
 
-        self::assertSame(409, $this->request('POST', $url, ['title' => 'Mój'] + $input, $t)->getStatusCode());
+        self::assertSame(409, $this->request('POST', $url, ['title' => 'Mój', 'attempt' => 2] + $input, $t)->getStatusCode());
         self::assertSame('Cudza zmiana', $this->json($this->request('GET', "$url/" . self::ID, token: $t))['title']);
+    }
+
+    /** Zgubione dwie odpowiedzi pod rząd, a między nimi poprawki. */
+    #[DataProvider('editors')]
+    public function testThirdSaveIsNotMistakenForAnotherPersonsEdit(string $url, string $collection, string $context, array $input): void
+    {
+        $t = $this->token();
+        foreach (['Raz', 'Dwa', 'Trzy'] as $i => $title) {
+            self::assertSame(201, $this->request('POST', $url, ['title' => $title, 'attempt' => $i + 1] + $input, $t)->getStatusCode());
+        }
+        self::assertSame('Trzy', $this->json($this->request('GET', "$url/" . self::ID, token: $t))['title']);
+    }
+
+    /** Pierwszy zapis utknął na serwerze i dociera po poprawionym: nie może cofnąć tekstu ani skasować zdjęć. */
+    #[DataProvider('editors')]
+    public function testLateFirstSaveDoesNotUndoTheCorrectedOne(string $url, string $collection, string $context, array $input): void
+    {
+        $t = $this->token();
+        $one = $this->image($context, $t);
+        $two = $this->image($context, $t);
+        $corrected = ['title' => 'Poprawiony', 'images' => [$one, $two], 'attempt' => 2] + $input;
+        $saved = $this->json($this->request('POST', $url, $corrected, $t));
+
+        self::assertSame(409, $this->request('POST', $url, ['images' => [$one], 'attempt' => 1] + $input, $t)->getStatusCode());
+        self::assertSame($saved, $this->json($this->request('GET', "$url/" . self::ID, token: $t)));
+        self::assertFileExists("{$this->uploadDir}/{$two['file']}");
+        // Ta sama próba dostarczona dwa razy: już zapisana, bez nowej wersji.
+        $again = $this->request('POST', $url, $corrected, $t);
+        self::assertSame([201, $saved], [$again->getStatusCode(), $this->json($again)]);
     }
 
     /** @param array<string,mixed> $input */
@@ -91,22 +122,41 @@ final class RepeatedCreateTest extends ApiTestCase
         self::assertSame(2, $this->db->collection($collection)->countDocuments([]));
     }
 
-    /** Pierwszy zapis kończy się dopiero w trakcie drugiego (już po sprawdzeniu, czy element istnieje). */
-    public function testBothSavesAtTheSameTimeCreateOneItem(): void
+    /**
+     * Druga próba kończy się, gdy trwa pierwsza (już po sprawdzeniu, czy element istnieje), albo odwrotnie.
+     *
+     * @return array<string,array{int,int,string}>
+     */
+    public static function overlapping(): array
+    {
+        return ['pierwsza kończy się wcześniej' => [2, 1, 'próba 2'], 'pierwsza kończy się później' => [1, 2, 'próba 2']];
+    }
+
+    #[DataProvider('overlapping')]
+    public function testOverlappingSavesCreateOneItemWithTheNewestText(int $outer, int $inner, string $expected): void
     {
         [$postInput, $contentInput] = [self::editors()['wpis'][3], self::editors()['treść'][3]];
+        $input = fn (array $base, int $attempt) => ['title' => "próba $attempt", 'attempt' => $attempt] + $base;
         $posts = new PostRepository($this->db);
+        $content = new ContentRepository($this->db);
         $uploads = new UploadService($this->config, $this->clock);
         $user = new AuthUser((string) new ObjectId(), 'user');
 
-        $post = fn ($clock) => new PostService($posts, new GroupRepository($this->db), new HtmlSanitizer(), $uploads, $clock);
-        $saved = $post(new HookClock($this->clock, fn () => $post($this->clock)->create($postInput, $user)))->create($postInput, $user);
-        self::assertSame(2, $saved['version']);
-        self::assertSame(1, $this->db->collection('posts')->countDocuments([]));
+        $post = fn (Clock $clock) => new PostService($posts, new GroupRepository($this->db), new HtmlSanitizer(), $uploads, $clock);
+        $this->ignoreConflict(fn () => $post(new HookClock($this->clock, fn () => $post($this->clock)->create($input($postInput, $inner), $user)))->create($input($postInput, $outer), $user));
+        self::assertSame([$expected], array_column($this->db->collection('posts')->find()->toArray(), 'title'));
 
-        $content = fn ($clock) => new ContentService(new ContentRepository($this->db), $posts, new HtmlSanitizer(), $uploads, $clock);
-        $saved = $content(new HookClock($this->clock, fn () => $content($this->clock)->create($contentInput)))->create($contentInput);
-        self::assertSame(2, $saved['version']);
-        self::assertSame(1, $this->db->collection('content_items')->countDocuments([]));
+        $item = fn (Clock $clock) => new ContentService($content, $posts, new HtmlSanitizer(), $uploads, $clock);
+        $this->ignoreConflict(fn () => $item(new HookClock($this->clock, fn () => $item($this->clock)->create($input($contentInput, $inner))))->create($input($contentInput, $outer)));
+        self::assertSame([$expected], array_column($this->db->collection('content_items')->find()->toArray(), 'title'));
+    }
+
+    private function ignoreConflict(\Closure $save): void
+    {
+        try {
+            $save();
+        } catch (ApiException $e) {
+            self::assertSame(409, $e->status);
+        }
     }
 }

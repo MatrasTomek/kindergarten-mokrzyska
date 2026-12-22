@@ -94,8 +94,9 @@ interface ContentInput { page: string; title: string; body: string; attachments:
                          images: PostImage[]; order: number; status: 'draft' | 'published' }
 ```
 
-`POST` wpisu i treści przyjmuje opcjonalne `id` (24 znaki hex), które nadaje formularz. Ponowiony `POST` z tym samym `id`
-(zgubiona odpowiedź) nie tworzy kopii, tylko poprawia zapisany element; 409 `EDIT_CONFLICT`, gdy ktoś zdążył go zmienić.
+`POST` wpisu i treści przyjmuje opcjonalne `id` (24 znaki hex) i `attempt` (numer próby, od 1), które nadaje formularz.
+Ponowiony `POST` z tym samym `id` i wyższym `attempt` (zgubiona odpowiedź) nie tworzy kopii, tylko poprawia zapisany element
+(slug zostaje z pierwszego zapisu). 409 `EDIT_CONFLICT`, gdy ktoś zdążył go zmienić albo próba jest spóźniona, tj. nowsza już się zapisała.
 
 `PUT` wpisu i treści przyjmuje dodatkowo `version: number` — wersję wczytaną do formularza. Jeśli ktoś zapisał zmiany
 w międzyczasie, odpowiedzią jest 409 `EDIT_CONFLICT`, a wpis i pliki zostają bez zmian (ponowiony identyczny zapis zwraca 200). Każdy zapis zwiększa wersję o 1;

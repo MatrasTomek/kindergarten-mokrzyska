@@ -388,6 +388,23 @@ describe('ThemesAdminPage', () => {
         expect(await leave(page)).toBe(false);
       });
 
+      it('a list requested before the choice was saved does not bring the old choice back', () => {
+        const { http, page } = loaded();
+        page.load();
+        const old = ['themes', 'settings', 'decor'].map((p) => http.expectOne(`/api/admin/${p}`));
+        page.settings = { themeMode: 'manual', manualThemeId: 't9' };
+        page.saveSettings();
+        put(http, '/api/admin/settings').flush({ themeMode: 'manual', manualThemeId: 't9' });
+        old[0].flush(all());
+        old[1].flush({ themeMode: 'auto', manualThemeId: null });
+        old[2].flush({ decorKey: null });
+        expect(page.settings).toEqual({ themeMode: 'manual', manualThemeId: 't9' });
+        http.expectOne('/api/admin/themes').flush(all());
+        http.expectOne('/api/admin/settings').flush({ themeMode: 'manual', manualThemeId: 't9' });
+        http.expectOne('/api/admin/decor').flush({ decorKey: null });
+        expect(page.settings).toEqual({ themeMode: 'manual', manualThemeId: 't9' });
+      });
+
       it('an unsaved choice of a theme that was then deleted is dropped', async () => {
         const { http, page } = loaded();
         page.settings = { themeMode: 'manual', manualThemeId: 't9' };

@@ -134,6 +134,7 @@ describe('leaving the panel page with unsaved changes', () => {
     editor.save();
     const second = post();
     expect(second.request.body.id).toBe(first.request.body.id);
+    expect([first.request.body.attempt, second.request.body.attempt]).toEqual([1, 2]);
     second.flush({ id: second.request.body.id, version: 2 });
     await settle();
     expect(router.url).toBe('/admin/wpisy');
