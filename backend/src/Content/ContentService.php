@@ -30,6 +30,7 @@ final class ContentService
     public function create(array $in): array
     {
         $doc = $this->validate($in, null);
+        $doc['version'] = 1;
         $doc['createdAt'] = $doc['updatedAt'] = Dates::now($this->clock);
         $doc['_id'] = $this->items->insert($doc);
         return $doc;
@@ -42,16 +43,25 @@ final class ContentService
     public function update(ObjectId $id, array $in): array
     {
         $old = $this->items->findById($id) ?? throw ApiException::notFound();
+        $version = (int) ($old['version'] ?? 0);
+        // Bez `version` w żądaniu (karta otwarta przed aktualizacją strony) porównujemy tylko z odczytem powyżej.
+        if (Input::int($in, 'version', $version) !== $version) {
+            throw ApiException::editConflict();
+        }
         $set = $this->validate($in, $id);
         $set['updatedAt'] = Dates::now($this->clock);
-        $this->items->update($id, $set);
+        // Pliki usuwamy dopiero po udanym zapisie: konflikt nie może skasować cudzych załączników.
+        if (!$this->items->update($id, $set, $version)) {
+            throw ApiException::editConflict();
+        }
         $kept = $this->files($set);
         foreach ($this->files($old) as $path) {
             if (!in_array($path, $kept, true)) {
                 $this->uploads->delete($path);
             }
         }
-        return (array) $this->items->findById($id);
+        // Nie ponowny odczyt: mógłby zwrócić wersję zapisaną tuż po naszej przez kogoś innego.
+        return ['version' => $version + 1] + $set + $old;
     }
 
     public function delete(ObjectId $id): void

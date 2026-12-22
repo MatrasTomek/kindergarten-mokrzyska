@@ -22,9 +22,14 @@ final class GroupService
     public function create(array $in): array
     {
         $doc = $this->validate($in);
-        $doc['slug'] = Slugger::unique(Slugger::slugify($doc['name']), fn (string $s) => $this->groups->slugExists($s));
-        $doc['_id'] = $this->groups->insert($doc);
-        return $doc;
+        return Slugger::insertUnique(
+            Slugger::slugify($doc['name']),
+            $this->groups->slugExists(...),
+            function (string $slug) use ($doc): array {
+                $doc['slug'] = $slug;
+                return ['_id' => $this->groups->insert($doc)] + $doc;
+            }
+        );
     }
 
     /**

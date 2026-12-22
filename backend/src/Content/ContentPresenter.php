@@ -11,9 +11,9 @@ final class ContentPresenter
      * @param array<string,mixed> $doc
      * @return array<string,mixed>
      */
-    public static function toArray(array $doc): array
+    public static function toArray(array $doc, bool $admin = false): array
     {
-        return [
+        $out = [
             'id' => (string) $doc['_id'],
             'page' => $doc['page'],
             'title' => $doc['title'],
@@ -24,5 +24,6 @@ final class ContentPresenter
             'status' => $doc['status'],
             'updatedAt' => Dates::toIso($doc['updatedAt']),
         ];
+        return $admin ? $out + ['version' => (int) ($doc['version'] ?? 0)] : $out;
     }
 }

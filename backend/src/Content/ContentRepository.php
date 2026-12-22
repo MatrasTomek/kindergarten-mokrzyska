@@ -35,10 +35,18 @@ final class ContentRepository
         return $this->col->insertOne($doc)->getInsertedId();
     }
 
-    /** @param array<string,mixed> $set */
-    public function update(ObjectId $id, array $set): void
+    /**
+     * Zapis tylko, gdy element ma nadal wersję $version (0 = zapisany przed wprowadzeniem wersji).
+     *
+     * @param array<string,mixed> $set
+     * @return bool false = ktoś zmienił albo usunął element w międzyczasie
+     */
+    public function update(ObjectId $id, array $set, int $version): bool
     {
-        $this->col->updateOne(['_id' => $id], ['$set' => $set]);
+        return $this->col->updateOne(
+            ['_id' => $id, 'version' => $version === 0 ? ['$in' => [null, 0]] : $version],
+            ['$set' => ['version' => $version + 1] + $set]
+        )->getMatchedCount() === 1;
     }
 
     /**

@@ -36,15 +36,21 @@ final class PostService
         $doc = $this->validate($in, null);
         $now = Dates::now($this->clock);
         $doc += [
-            'slug' => Slugger::unique(Slugger::slugify($doc['title']), fn (string $s) => $this->posts->slugExists($s)),
             'publishedAt' => $doc['status'] === 'published' ? $now : null,
             'createdBy' => new ObjectId($user->id),
             'updatedBy' => new ObjectId($user->id),
             'createdAt' => $now,
             'updatedAt' => $now,
+            'version' => 1,
         ];
-        $doc['_id'] = $this->posts->insert($doc);
-        return $doc;
+        return Slugger::insertUnique(
+            Slugger::slugify($doc['title']),
+            $this->posts->slugExists(...),
+            function (string $slug) use ($doc): array {
+                $doc['slug'] = $slug;
+                return ['_id' => $this->posts->insert($doc)] + $doc;
+            }
+        );
     }
 
     /**
@@ -54,6 +60,11 @@ final class PostService
     public function update(ObjectId $id, array $in, AuthUser $user): array
     {
         $old = $this->posts->findById($id) ?? throw ApiException::notFound();
+        $version = (int) ($old['version'] ?? 0);
+        // Bez `version` w żądaniu (karta otwarta przed aktualizacją strony) porównujemy tylko z odczytem powyżej.
+        if (Input::int($in, 'version', $version) !== $version) {
+            throw ApiException::editConflict();
+        }
         $set = $this->validate($in, $id);
         $now = Dates::now($this->clock);
         $set['updatedBy'] = new ObjectId($user->id);
@@ -61,7 +72,10 @@ final class PostService
         if ($set['status'] === 'published' && ($old['publishedAt'] ?? null) === null) {
             $set['publishedAt'] = $now;
         }
-        $this->posts->update($id, $set);
+        // Pliki usuwamy dopiero po udanym zapisie: konflikt nie może skasować cudzych zdjęć.
+        if (!$this->posts->update($id, $set, $version)) {
+            throw ApiException::editConflict();
+        }
 
         $kept = array_merge(array_column($set['images'], 'file'), array_column($set['images'], 'thumb'));
         foreach ($old['images'] ?? [] as $img) {
@@ -71,7 +85,8 @@ final class PostService
                 }
             }
         }
-        return (array) $this->posts->findById($id);
+        // Nie ponowny odczyt: mógłby zwrócić wersję zapisaną tuż po naszej przez kogoś innego.
+        return ['version' => $version + 1] + $set + $old;
     }
 
     public function delete(ObjectId $id): void

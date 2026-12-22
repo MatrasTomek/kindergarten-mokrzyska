@@ -33,6 +33,7 @@ final class PostPresenter
                 'updatedBy' => (string) $doc['updatedBy'],
                 'createdAt' => Dates::toIso($doc['createdAt']),
                 'updatedAt' => Dates::toIso($doc['updatedAt']),
+                'version' => (int) ($doc['version'] ?? 0),
             ];
         }
         return $out;

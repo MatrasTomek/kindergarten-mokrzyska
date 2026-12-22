@@ -34,8 +34,9 @@ final class Config
         );
     }
 
+    /** Wszystko poza dev i test: literówka w APP_ENV nie może pokazać szczegółów błędów ani odblokować `seed.php --fresh`. */
     public function isProd(): bool
     {
-        return $this->env === 'prod';
+        return !in_array($this->env, ['dev', 'test'], true);
     }
 }

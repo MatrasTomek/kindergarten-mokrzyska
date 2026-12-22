@@ -4,6 +4,7 @@ declare(strict_types=1);
 namespace App\Group;
 
 use App\Database;
+use App\Support\Slugger;
 use MongoDB\BSON\ObjectId;
 use MongoDB\Collection;
 
@@ -31,7 +32,7 @@ final class GroupRepository
     /** @return array<string,mixed>|null */
     public function findBySlug(string $slug): ?array
     {
-        return $this->col->findOne(['slug' => $slug]);
+        return Slugger::isValid($slug) ? $this->col->findOne(['slug' => $slug]) : null;
     }
 
     public function slugExists(string $slug): bool

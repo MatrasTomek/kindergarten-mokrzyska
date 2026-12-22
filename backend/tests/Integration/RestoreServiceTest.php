@@ -208,7 +208,7 @@ final class RestoreServiceTest extends ApiTestCase
         $plan = $this->service()->plan($archive);
 
         $this->assertSame([
-            'target' => 'mongo:27017/przedszkole_test',
+            'target' => parse_url($this->config->mongoUri, PHP_URL_HOST) . ':27017/' . $this->config->mongoDb,
             'createdAt' => '2026-10-15T12:00:00+02:00',
             'collections' => ['posts' => 2, 'content_items' => 1, 'groups' => 1, 'themes' => 1, 'settings' => 1, 'users' => 1],
             'files' => 1,
@@ -229,7 +229,7 @@ final class RestoreServiceTest extends ApiTestCase
                 $this->service()->restore($archive, $this->uploadsOut, $confirm, true);
                 $this->fail('Restore przyjął błędne potwierdzenie: ' . $confirm);
             } catch (\RuntimeException $e) {
-                $this->assertStringContainsString('mongo:27017/przedszkole_test', $e->getMessage());
+                $this->assertStringContainsString(parse_url($this->config->mongoUri, PHP_URL_HOST) . ':27017/' . $this->config->mongoDb, $e->getMessage());
             }
             $this->assertNothingChanged();
         }

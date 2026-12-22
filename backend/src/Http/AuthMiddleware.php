@@ -31,6 +31,7 @@ final class AuthMiddleware implements MiddlewareInterface
         if ($user === null || !$user['active'] || JwtService::issuedBeforePasswordChange($claims, $user)) {
             throw ApiException::unauthorized();
         }
-        return $handler->handle($request->withAttribute('auth', new AuthUser($claims['sub'], (string) $user['role'])));
+        return $handler->handle($request->withAttribute('auth', new AuthUser($claims['sub'], (string) $user['role'])))
+            ->withHeader('Cache-Control', 'no-store'); // dane z panelu nie zostają w pamięci przeglądarki na wspólnym komputerze
     }
 }

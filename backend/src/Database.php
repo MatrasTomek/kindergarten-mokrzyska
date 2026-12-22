@@ -5,6 +5,7 @@ namespace App;
 
 use MongoDB\Client;
 use MongoDB\Collection;
+use MongoDB\Driver\Exception\BulkWriteException;
 
 final class Database
 {
@@ -14,15 +15,34 @@ final class Database
 
     public static function connect(Config $config): self
     {
+        return new self(self::open($config));
+    }
+
+    /**
+     * Klient bazy powstaje dopiero przy pierwszym zapytaniu. Dla adresu mongodb+srv (Atlas) już samo jego utworzenie
+     * pyta DNS, więc awaria przed startem aplikacji dałaby goły błąd 500 zamiast strony albo odpowiedzi JSON.
+     */
+    public static function lazy(Config $config): self
+    {
+        return new self((new \ReflectionClass(\MongoDB\Database::class))->newLazyProxy(fn () => self::open($config)));
+    }
+
+    public static function isDuplicateKey(BulkWriteException $e): bool
+    {
+        return $e->getCode() === 11000;
+    }
+
+    private static function open(Config $config): \MongoDB\Database
+    {
         $client = new Client($config->mongoUri, [], [
             'typeMap' => ['root' => 'array', 'document' => 'array', 'array' => 'array'],
         ]);
-        return new self($client->selectDatabase($config->mongoDb));
+        return $client->selectDatabase($config->mongoDb);
     }
 
     public function collection(string $name): Collection
     {
-        return $this->db->selectCollection($name);
+        return (new \ReflectionClass(Collection::class))->newLazyProxy(fn () => $this->db->selectCollection($name));
     }
 
     public function drop(): void
