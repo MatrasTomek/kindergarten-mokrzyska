@@ -5,6 +5,7 @@ namespace App\Seo;
 
 use App\Group\GroupRepository;
 use App\Post\PostRepository;
+use App\Support\MongoUriRedactor;
 use Psr\Http\Message\ResponseInterface as Response;
 use Psr\Http\Message\ServerRequestInterface as Request;
 
@@ -72,7 +73,7 @@ final class SeoPageController
         try {
             return $lookup();
         } catch (\Throwable $e) {
-            error_log('SEO: ' . $e->getMessage());
+            error_log('SEO: ' . MongoUriRedactor::message($e));
             return false;
         }
     }

@@ -3,7 +3,7 @@ declare(strict_types=1);
 
 // Użycie: php bin/seed.php --admin-email=x@y.pl --admin-password=... --admin-name="Imię Nazwisko" [--env-file=.env.prod] [--fresh]
 // Na OVH bez SSH: uruchom lokalnie z plikiem env wskazującym na produkcyjną bazę Atlas.
-// --fresh kasuje całą bazę przed seedem — TYLKO dla baz testowych (E2E). Odmawia przy APP_ENV=prod.
+// --fresh kasuje całą bazę przed seedem — TYLKO dla baz testowych (E2E). Działa tylko przy APP_ENV=dev albo test.
 
 $root = dirname(__DIR__);
 require $root . '/vendor/autoload.php';
@@ -16,7 +16,7 @@ $config = App\Config::fromEnv($_ENV + $_SERVER); // $_SERVER: zmienne z `docker 
 $db = App\Database::connect($config);
 if (isset($opts['fresh'])) {
     if ($config->isProd()) {
-        fwrite(STDERR, "--fresh jest zablokowane dla APP_ENV=prod\n");
+        fwrite(STDERR, "--fresh działa tylko przy APP_ENV=dev albo test\n");
         exit(1);
     }
     $db->drop();

@@ -83,6 +83,25 @@ final class RobustnessTest extends ApiTestCase
         self::assertSame(['code' => 'INTERNAL', 'message' => 'Wystąpił błąd serwera.'], $this->json($api)['error']);
     }
 
+    public function testDatabasePasswordIsNotLogged(): void
+    {
+        // Hasło z niezakodowanym „@”: sterownik odrzuca adres i cytuje go w całości w komunikacie.
+        $config = Config::fromEnv(['APP_ENV' => 'prod', 'MONGO_URI' => 'mongodb+srv://dyrektor:Tajne@Haslo99@cluster.invalid/', 'MONGO_DB' => 'x', 'JWT_SECRET' => str_repeat('x', 40), 'UPLOAD_DIR' => $this->uploadDir]);
+        $app = AppFactory::create($config, Database::lazy($config), $this->clock, dirname(__DIR__, 2), []);
+        $file = $this->uploadDir . '/error.log';
+        $log = ini_set('error_log', $file);
+        try {
+            $app->handle((new ServerRequestFactory())->createServerRequest('GET', '/wpis/bal'));
+            $app->handle((new ServerRequestFactory())->createServerRequest('GET', '/api/posts'));
+        } finally {
+            ini_set('error_log', (string) $log);
+        }
+        $logged = (string) file_get_contents($file);
+        self::assertStringContainsString('SEO: ', $logged);
+        self::assertStringNotContainsString('Tajne', $logged);
+        self::assertStringNotContainsString('Haslo99', $logged);
+    }
+
     public function testLazyDatabaseWorksLikeConnected(): void
     {
         $this->createUser('user', 'a@test.pl');

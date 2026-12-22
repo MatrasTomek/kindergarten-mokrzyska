@@ -63,7 +63,7 @@ final class PostService
         $version = (int) ($old['version'] ?? 0);
         // Bez `version` w żądaniu (karta otwarta przed aktualizacją strony) porównujemy tylko z odczytem powyżej.
         if (Input::int($in, 'version', $version) !== $version) {
-            throw ApiException::editConflict();
+            return $this->isAlreadySaved($old, $in, $id) ? $old : throw ApiException::editConflict();
         }
         $set = $this->validate($in, $id);
         $now = Dates::now($this->clock);
@@ -87,6 +87,22 @@ final class PostService
         }
         // Nie ponowny odczyt: mógłby zwrócić wersję zapisaną tuż po naszej przez kogoś innego.
         return ['version' => $version + 1] + $set + $old;
+    }
+
+    /**
+     * Ponowione „Zapisz” po zgubionej odpowiedzi (słaby zasięg): w bazie jest już dokładnie to, co w formularzu.
+     *
+     * @param array<string,mixed> $stored
+     * @param array<string,mixed> $in
+     */
+    private function isAlreadySaved(array $stored, array $in, ObjectId $id): bool
+    {
+        try {
+            $submitted = $this->validate($in, $id);
+        } catch (ApiException) {
+            return false; // np. zdjęcie usunięte przez drugą osobę: to też konflikt, a nie błąd formularza
+        }
+        return array_intersect_key($stored, $submitted) == $submitted; // == : ObjectId porównujemy wartością
     }
 
     public function delete(ObjectId $id): void

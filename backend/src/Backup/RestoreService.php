@@ -82,7 +82,7 @@ final class RestoreService
         }
         if ($this->config->isProd() && !$production) {
             throw new \RuntimeException(sprintf(
-                'Baza %s ma APP_ENV=prod - przywrócenie bazy produkcyjnej wymaga dodatkowo --production. Nic nie zostało zmienione.',
+                'Baza %s jest produkcyjna (APP_ENV inne niż dev i test) - przywrócenie bazy produkcyjnej wymaga dodatkowo --production. Nic nie zostało zmienione.',
                 $target
             ));
         }

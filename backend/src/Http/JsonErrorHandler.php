@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace App\Http;
 
+use App\Support\MongoUriRedactor;
 use Psr\Http\Message\ResponseFactoryInterface;
 use Psr\Http\Message\ResponseInterface;
 use Psr\Http\Message\ServerRequestInterface;
@@ -34,9 +35,9 @@ final class JsonErrorHandler
         };
         $error = ['code' => $code, 'message' => $message];
         if ($status === 500) {
-            error_log((string) $e);
+            error_log(MongoUriRedactor::redact((string) $e)); // sterownik bazy cytuje w wyjątkach cały MONGO_URI
             if ($this->showDetails) {
-                $error['details'] = $e->getMessage();
+                $error['details'] = MongoUriRedactor::redact($e->getMessage());
             }
         }
         return Json::write($this->factory->createResponse(), ['error' => $error], $status);

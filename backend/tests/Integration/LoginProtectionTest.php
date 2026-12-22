@@ -72,6 +72,19 @@ final class LoginProtectionTest extends ApiTestCase
         self::assertNull($limiter->reserve('10.0.0.1', 'a@test.pl'));
     }
 
+    public function testAttemptsSavedBetweenCheckAndReservationCount(): void
+    {
+        $rivals = new LoginRateLimiter($this->db, $this->clock);
+        // Odczyt nr 2 zegara w reserve() następuje po pierwszym sprawdzeniu limitu, a przed zapisem próby.
+        $clock = new HookClock($this->clock, function () use ($rivals): void {
+            for ($i = 0; $i < 5; $i++) {
+                $rivals->reserve('10.0.0.1', 'a@test.pl');
+            }
+        }, 2);
+        self::assertNull((new LoginRateLimiter($this->db, $clock))->reserve('10.0.0.1', 'a@test.pl'));
+        self::assertSame(15, $this->db->collection('login_attempts')->countDocuments());
+    }
+
     public function testBlockedAttemptsDoNotExtendBlockade(): void
     {
         $limiter = new LoginRateLimiter($this->db, $this->clock);

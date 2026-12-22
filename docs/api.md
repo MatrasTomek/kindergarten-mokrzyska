@@ -95,7 +95,7 @@ interface ContentInput { page: string; title: string; body: string; attachments:
 ```
 
 `PUT` wpisu i treści przyjmuje dodatkowo `version: number` — wersję wczytaną do formularza. Jeśli ktoś zapisał zmiany
-w międzyczasie, odpowiedzią jest 409 `EDIT_CONFLICT`, a wpis i pliki zostają bez zmian. Każdy zapis zwiększa wersję o 1;
+w międzyczasie, odpowiedzią jest 409 `EDIT_CONFLICT`, a wpis i pliki zostają bez zmian (ponowiony identyczny zapis zwraca 200). Każdy zapis zwiększa wersję o 1;
 elementy sprzed wprowadzenia wersji mają 0. Bez `version` zapis przechodzi (karty otwarte przed aktualizacją strony).
 
 ## Poza `/api` (na serwerze kieruje tu `/.htaccess`)

@@ -60,7 +60,20 @@ final class EditConflictTest extends ApiTestCase
         self::assertSame(0, $this->json($this->request('GET', "$url/{$item['id']}", token: $t))['version']);
 
         self::assertSame(200, $this->request('PUT', "$url/{$item['id']}", $input + ['images' => [], 'version' => 0], $t)->getStatusCode());
-        self::assertSame(409, $this->request('PUT', "$url/{$item['id']}", $input + ['images' => [], 'version' => 0], $t)->getStatusCode());
+        self::assertSame(409, $this->request('PUT', "$url/{$item['id']}", ['title' => 'Inny'] + $input + ['images' => [], 'version' => 0], $t)->getStatusCode());
+    }
+
+    /** Zapis się udał, ale telefon zgubił odpowiedź: ponowne „Zapisz” to nie cudza zmiana. */
+    #[DataProvider('editors')]
+    public function testRepeatedIdenticalSaveIsNotConflict(string $url, string $context, array $input): void
+    {
+        $t = $this->token();
+        $item = $this->json($this->request('POST', $url, $input + ['images' => []], $t));
+        $save = ['title' => 'Nowy', 'images' => [$this->image($context, $t)], 'version' => 1] + $input;
+        $first = $this->json($this->request('PUT', "$url/{$item['id']}", $save, $t));
+        $again = $this->request('PUT', "$url/{$item['id']}", $save, $t);
+        self::assertSame(200, $again->getStatusCode());
+        self::assertSame($first, $this->json($again));
     }
 
     /** @param array<string,mixed> $input */
