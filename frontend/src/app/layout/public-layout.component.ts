@@ -27,7 +27,7 @@ import { TODAY } from '../theme/theme.service';
         <a routerLink="/kontakt">Kontakt</a>
       </nav>
       <p>© {{ year }} {{ siteName }}</p>
-      <a style="color: grey; " href="https://nd-soft.pl/" target="_blank" rel="noopener noreferrer"
+      <a href="https://nd-soft.pl/" target="_blank" rel="noopener noreferrer"
         >Projekt i wykonanie NDSOFT</a
       >
     </footer>
