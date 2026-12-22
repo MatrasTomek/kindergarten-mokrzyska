@@ -121,7 +121,7 @@ deploy/
    Seed jest **idempotentny**: dodaje tylko brakujące rzeczy, nie nadpisuje istniejących grup, motywów, ustawień ani
    użytkowników. W szczególności **nie zresetuje hasła istniejącego admina** — ponowne uruchomienie z tym samym e-mailem
    zwróci `"admin": false` i hasło się nie zmieni (hasło zmienia się w panelu: *Użytkownicy*, przez innego admina).
-   `--fresh` kasuje całą bazę; skrypt odmawia go **tylko** przy `APP_ENV=prod` — dlatego plik env dla produkcji
+   `--fresh` kasuje całą bazę; skrypt przyjmuje go tylko przy `APP_ENV=dev` albo `test` — dlatego plik env dla produkcji
    musi mieć `APP_ENV=prod`, a z produkcyjnym `MONGO_URI` nigdy nie używaj `--fresh`.
 9. **Cron**: panel OVH → Hosting → *Zadania Cron* → dodaj: skrypt `<folder>/api/bin/cleanup-uploads.php`,
    język **PHP 8.4**, codziennie w nocy. Skrypt usuwa z `uploads/` pliki starsze niż 24 h, do których nie odwołuje się
@@ -173,7 +173,8 @@ deploy/
 1. **API**: `https://<domena>/api/health` → `{"status":"ok"}`; `https://<domena>/api/theme` → JSON motywu bieżącej pory roku.
    Błąd 500 zaraz po pierwszym wgraniu: zwykle `.ovhconfig` jeszcze nie zadziałał (odczekaj) albo brak/zły `api/.env`.
 2. **Blokady** (każde → 403): `/api/.env`, `/api/.user.ini`, `/api/composer.json`, `/api/vendor/autoload.php`,
-   `/api/src/Config.php`, `/uploads/` (brak listowania), `/uploads/test.php`, `/uploads/.htaccess`;
+   `/api/src/Config.php`, `/uploads/` (brak listowania), `/uploads/test.php`, `/uploads/.htaccess`,
+   `/.ovhconfig`;
    `http://<domena>/api/health` (bez HTTPS) → 403 — API odpowiada wyłącznie po HTTPS.
    Kopie zapasowe (403 lub 404, **nigdy** 200 ani pobranie pliku): `https://<domena>/api/backups/`,
    `https://<domena>/api/backups/last-backup.json`, a jeśli kopie trafiają do `api/backups/` — także
@@ -220,14 +221,14 @@ deploy/
      oznacza, że limit PHP jest niższy niż w `.user.ini`.
    PHP-FPM czyta `.user.ini` z opóźnieniem (do 5 min). Jeśli po tym czasie 5 MB nadal nie przechodzi, OVH ignoruje
    `.user.ini` dla tego folderu — sprawdź limity w panelu (*Hosting → Konfiguracja → PHP*) lub zgłoś do OVH.
-8. **Prawdziwe IP klienta** (`REMOTE_ADDR`). Limit logowań (5 nieudanych prób na 15 min) liczy się osobno dla IP i dla
-   e-maila. Jeśli PHP widzi IP proxy OVH zamiast IP klienta, cały personel dzieli **jeden** licznik IP i kilka pomyłek
-   jednej osoby zablokuje logowanie wszystkim. Sprawdź jednym ze sposobów:
-   - **plik tymczasowy**: wgraj `/<folder>/ip-check.php` z treścią `<?php echo $_SERVER['REMOTE_ADDR'];`, otwórz
-     `https://<domena>/ip-check.php` i porównaj z IP pokazywanym np. przez `https://ifconfig.me`. **Od razu usuń plik.**
-   - **test z dwóch sieci**: z sieci A (np. telefon na LTE) wykonaj 5 nieudanych logowań na nieistniejący e-mail
-     `test-a@example.com`; potem z sieci B (Wi-Fi) jedno nieudane logowanie na **inny** e-mail `test-b@example.com`.
-     Poprawnie: w sieci B „Nieprawidłowy e-mail lub hasło”. Błędnie: „Zbyt wiele nieudanych prób” — obie sieci mają to samo IP.
+8. **Prawdziwe IP klienta** (`REMOTE_ADDR`). Limity nieudanych logowań w ciągu 15 minut: **5** na parę e-mail + IP, **60**
+   na IP i **50** na e-mail łącznie ze wszystkich adresów. Jeśli PHP widzi IP proxy OVH zamiast IP klienta, wszyscy dzielą
+   **jeden** licznik IP: 60 pomyłek (także czyichś prób włamania) zablokuje logowanie wszystkim, a obca osoba wpisująca
+   5 razy złe hasło do cudzego konta zablokuje też jego właściciela. Jedyny wiarygodny sposób sprawdzenia:
+   - wgraj tymczasowy plik `/<folder>/ip-check.php` z treścią `<?php echo $_SERVER['REMOTE_ADDR'];`, otwórz
+     `https://<domena>/ip-check.php` i porównaj z IP pokazywanym np. przez `https://ifconfig.me` (na tym samym urządzeniu
+     i w tej samej sieci). **Od razu usuń plik.** Jeden adres może być IPv4, a drugi IPv6 — wtedy porównaj z siecią
+     bez IPv6 albo sprawdź oba adresy na stronie, która pokazuje IPv4 i IPv6.
    Jeśli `REMOTE_ADDR` to IP proxy: nie wdrażaj „na ślepo” odczytu `X-Forwarded-For` (klient może go podrobić) — trzeba
    zmienić backend tak, by ufał temu nagłówkowi tylko od znanych adresów proxy OVH. Do tego czasu blokada mija po 15 min.
 9. **Cron**: w panelu OVH sprawdź log pierwszego uruchomienia `cleanup-uploads.php` (na pustej bazie z plikami spodziewany

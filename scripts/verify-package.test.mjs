@@ -1,7 +1,7 @@
 // Uruchom: node --test scripts/verify-package.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { contentSecurityPolicy, inlineHashes } from './csp.mjs';
@@ -13,10 +13,18 @@ const securityHeaders = (csp) =>
   '  Header always set Strict-Transport-Security "max-age=31536000"\n  Header always set X-Frame-Options "DENY"\n</IfModule>\n';
 const WWW_REDIRECT = 'RewriteCond %{HTTP_HOST} ^www\\.(.+)$ [NC]\nRewriteRule ^ https://%1%{REQUEST_URI} [L,R=301]';
 const SEO_ROUTES = 'RewriteRule ^(wpis|grupy)/[^/.]+$ api/index.php [L]\nRewriteRule ^sitemap\\.xml$ api/index.php [L]';
+const DOTFILES_DENY = 'RewriteRule (^|/)\\.(?!well-known(/|$)) - [F]';
+const CACHE_DAY = '  <FilesMatch "\\.(js|css|woff2?|png|jpg|webp|svg|ico)$">\n    Header set Cache-Control "public, max-age=86400"\n  </FilesMatch>\n';
+const CACHE_HASHED = '  <FilesMatch "-[A-Z0-9]{8}\\.(js|css|woff2?|png|jpg|webp|svg)$">\n    Header set Cache-Control "public, max-age=31536000, immutable"\n  </FilesMatch>\n';
+const CACHE_HTML = '  <FilesMatch "\\.html$">\n    Header set Cache-Control "no-cache"\n  </FilesMatch>\n';
+const CACHE_RULES = CACHE_DAY + CACHE_HASHED + CACHE_HTML;
 const ROOT_HTACCESS =
-  `RewriteEngine On\n${WWW_REDIRECT}\n${SEO_ROUTES}\n` +
+  `RewriteEngine On\n${DOTFILES_DENY}\n${WWW_REDIRECT}\n${SEO_ROUTES}\n` +
   `RewriteCond %{REQUEST_FILENAME} -f\nRewriteRule ^ - [L]\n${ASSETS_404}\nRewriteRule ^ /index.csr.html [L]\n` +
+  CACHE_RULES +
   securityHeaders(contentSecurityPolicy({ scripts: [], handlers: [] }));
+const DOTFILES_CHECK = '.htaccess: pliki ukryte (.ovhconfig, .env, .git) → 403, /.well-known (Let’s Encrypt) dostępne';
+const CACHE_CHECK = '.htaccess: cache na rok tylko dla plików z hashem buildu, reszta najwyżej dzień, HTML no-cache';
 const HEADERS_CHECK = '.htaccess: nagłówki bezpieczeństwa (CSP, HSTS, X-Frame-Options)';
 const CSP_CHECK = '.htaccess: CSP obejmuje wszystkie skrypty inline z HTML';
 const PREPAINT = '<script id="prepaint">\n  document.documentElement.dataset.x = "1";\n</script>';
@@ -103,7 +111,7 @@ const cases = [
   ['prerender panelu admina', { 'admin/index.html': '<html>' }, 'brak admin/'],
   ['prerender trasy wpisu', { 'wpis/x/index.html': '<html>' }, 'brak wpis/'],
   ['fallback na index.html', { '.htaccess': ROOT_HTACCESS.replace('/index.csr.html', '/index.html') }, '.htaccess: fallback SPA na /index.csr.html'],
-  ['brak .htaccess', { '.htaccess': null }, '.htaccess: fallback SPA na /index.csr.html', ASSETS_CHECK, SEO_CHECK, HEADERS_CHECK],
+  ['brak .htaccess', { '.htaccess': null }, '.htaccess: fallback SPA na /index.csr.html', ASSETS_CHECK, SEO_CHECK, HEADERS_CHECK, DOTFILES_CHECK, CACHE_CHECK],
   ['brak przekierowania z www', { '.htaccess': ROOT_HTACCESS.replace(`${WWW_REDIRECT}\n`, '') }, SEO_CHECK],
   ['wpisy nie trafiają do PHP', { '.htaccess': ROOT_HTACCESS.replace(/^RewriteRule \^\(wpis.*$/m, '') }, SEO_CHECK],
   ['wzorzec wpisów łapie grupy/index.html (pętla po przepisaniu /grupy)', { '.htaccess': ROOT_HTACCESS.replace('[^/.]+', '[^/]+') }, SEO_CHECK],
@@ -119,6 +127,15 @@ const cases = [
   ['brak reguły 404 dla plików statycznych', { '.htaccess': ROOT_HTACCESS.replace(`${ASSETS_404}\n`, '') }, ASSETS_CHECK],
   ['reguła 404 bez .map', { '.htaccess': ROOT_HTACCESS.replace('|map', '') }, ASSETS_CHECK],
   ['reguła 404 po fallbacku SPA (nigdy nie zadziała)', { '.htaccess': ROOT_HTACCESS.replace(`${ASSETS_404}\n`, '') + `${ASSETS_404}\n` }, ASSETS_CHECK],
+  ['brak blokady plików ukrytych', { '.htaccess': ROOT_HTACCESS.replace(`${DOTFILES_DENY}\n`, '') }, DOTFILES_CHECK],
+  ['blokada plików ukrytych obejmuje /.well-known', { '.htaccess': ROOT_HTACCESS.replace('(?!well-known(/|$))', '') }, DOTFILES_CHECK],
+  ['blokada plików ukrytych po regule „istniejące pliki” (nigdy nie zadziała)', { '.htaccess': ROOT_HTACCESS.replace(`${DOTFILES_DENY}\n`, '') + `${DOTFILES_DENY}\n` }, DOTFILES_CHECK],
+  ['blokada plików ukrytych objęta warunkiem', { '.htaccess': ROOT_HTACCESS.replace(DOTFILES_DENY, `RewriteCond %{HTTPS} on\n${DOTFILES_DENY}`) }, DOTFILES_CHECK],
+  ['immutable dla wszystkich obrazków', { '.htaccess': ROOT_HTACCESS.replace('max-age=86400', 'max-age=31536000, immutable') }, CACHE_CHECK],
+  ['pliki z hashem bez cache na rok', { '.htaccess': ROOT_HTACCESS.replace(CACHE_HASHED, '') }, CACHE_CHECK],
+  ['reguła dnia po regule hasha (nadpisuje ją)', { '.htaccess': ROOT_HTACCESS.replace(CACHE_RULES, CACHE_HASHED + CACHE_DAY + CACHE_HTML) }, CACHE_CHECK],
+  ['HTML bez no-cache', { '.htaccess': ROOT_HTACCESS.replace(CACHE_HTML, '') }, CACHE_CHECK],
+  ['build z inną postacią nazwy (hash nierozpoznany)', { 'main.0a1b2c3d.js': '' }, CACHE_CHECK],
   ['.ovhconfig z PHP 7.4', { '.ovhconfig': 'app.engine.version=7.4\n' }, '.ovhconfig: PHP 8.4'],
   ['brak api/index.php', { 'api/index.php': null }, 'api/index.php'],
   ['brak vendor', { 'api/vendor/autoload.php': null }, 'api/vendor/autoload.php'],
@@ -177,6 +194,13 @@ test('CSP z hashami z HTML paczki przechodzi; JSON i skrypty z src nie wymagają
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('prawdziwy szablon root.htaccess: pliki ukryte zablokowane, cache według nazwy', () => {
+  const template = readFileSync(new URL('./templates/root.htaccess', import.meta.url), 'utf8');
+  const csp = contentSecurityPolicy({ scripts: [], handlers: [] });
+  const htaccess = template.replaceAll('__FALLBACK__', 'index.csr.html').replaceAll('__CSP__', csp);
+  assert.deepEqual(failuresFor({ '.htaccess': htaccess, 'main-Y527KPRV.js': '', 'styles-IF7ISGPO.css': '' }), []);
 });
 
 test('nieistniejący katalog paczki = wszystko niezaliczone, bez wyjątku', () => {
