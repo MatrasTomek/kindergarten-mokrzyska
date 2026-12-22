@@ -17,6 +17,8 @@ import { DEFAULT_THEMES, SHADES } from '../theme/default-themes';
 import { ThemeService } from '../theme/theme.service';
 import { confirmDiscard } from '../shared/confirm-discard';
 import { focusAfterConfirm } from '../shared/focus-after-confirm';
+import { protectUnsaved } from './protect-unsaved';
+import { LeaveConfirmable } from './unsaved-changes.guard';
 
 type PaletteKey = (typeof SHADES)[number] | 'accent' | 'text';
 
@@ -140,7 +142,7 @@ const HEX = /^#[0-9a-f]{6}$/i;
     input[type='color'] { width: 2.75rem; height: 2.5rem; padding: 0; }
   `,
 })
-export class ThemesAdminPage {
+export class ThemesAdminPage implements LeaveConfirmable {
   private readonly api = inject(AdminApi);
   private readonly messages = inject(MessageService);
   private readonly confirm = inject(ConfirmationService);
@@ -158,6 +160,7 @@ export class ThemesAdminPage {
   protected readonly decorSaving = signal(false);
   protected readonly dialog = signal(false);
   private baseline = '';
+  readonly confirmLeave = protectUnsaved(() => this.isDirty());
   protected editing: Theme | null = null;
   protected draftName = '';
   protected draftStart = '';
@@ -282,8 +285,12 @@ export class ThemesAdminPage {
    */
   protected requestClose(): void {
     if (this.saving()) return;
-    if (this.snapshot() !== this.baseline) confirmDiscard(this.confirm, () => this.dialog.set(false));
+    if (this.isDirty()) confirmDiscard(this.confirm, () => this.dialog.set(false));
     else this.dialog.set(false);
+  }
+
+  private isDirty(): boolean {
+    return this.dialog() && this.snapshot() !== this.baseline;
   }
 
   private snapshot(): string {

@@ -279,6 +279,31 @@ describe('ContentAdminPage', () => {
     expect(spy).toHaveBeenCalledOnce();
   });
 
+  it('after a 409 closing the dialog reloads the list, so reopening uses the new text and version', () => {
+    const { f, http, page, confirm } = setup([ITEM]);
+    vi.spyOn(confirm, 'confirm').mockImplementation((c) => { c.accept?.(); return confirm; });
+    const put = () => http.expectOne((r) => r.method === 'PUT');
+    page.openEdit(ITEM);
+    page.draft.title = 'Mój tekst';
+    page.save();
+    put().flush({ error: { code: 'EDIT_CONFLICT', message: 'x' } }, { status: 409, statusText: 'Conflict' });
+    http.expectNone('/api/admin/content?page=dla-rodzicow'); // dopóki okno jest otwarte, nic się nie zmienia
+    page.requestClose();
+    http.expectOne('/api/admin/content?page=dla-rodzicow').flush([{ ...ITEM, title: 'Cudza zmiana', version: 8 }]);
+    f.detectChanges();
+    (f.nativeElement.querySelector('button[aria-label="Edytuj Cudza zmiana"]') as HTMLButtonElement).click();
+    expect(page.draft.title).toBe('Cudza zmiana');
+    page.save();
+    expect(put().request.body.version).toBe(8);
+  });
+
+  it('closing without a conflict does not reload the list', () => {
+    const { http, page } = setup([ITEM]);
+    page.openEdit(ITEM);
+    page.requestClose();
+    http.expectNone('/api/admin/content?page=dla-rodzicow');
+  });
+
   it('photos still uploading count as unsaved changes', async () => {
     const { f, page, confirm } = setup();
     page.openNew();

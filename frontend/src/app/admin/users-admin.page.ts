@@ -12,6 +12,8 @@ import { AuthService } from '../core/auth/auth.service';
 import { Role, UserAccount } from '../core/models';
 import { confirmDiscard } from '../shared/confirm-discard';
 import { focusAfterConfirm } from '../shared/focus-after-confirm';
+import { protectUnsaved } from './protect-unsaved';
+import { LeaveConfirmable } from './unsaved-changes.guard';
 
 const ROLES = [
   { value: 'admin' as Role, label: 'Administrator — wszystko' },
@@ -109,7 +111,7 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; }
   `,
 })
-export class UsersAdminPage {
+export class UsersAdminPage implements LeaveConfirmable {
   private readonly api = inject(AdminApi);
   private readonly messages = inject(MessageService);
   private readonly confirm = inject(ConfirmationService);
@@ -120,6 +122,7 @@ export class UsersAdminPage {
   protected readonly saving = signal(false);
   protected readonly dialog = signal(false);
   private baseline = '';
+  readonly confirmLeave = protectUnsaved(() => this.isDirty());
   protected editId: string | null = null;
   protected email = '';
   protected name = '';
@@ -200,8 +203,12 @@ export class UsersAdminPage {
    */
   protected requestClose(): void {
     if (this.saving()) return;
-    if (this.snapshot() !== this.baseline) confirmDiscard(this.confirm, () => this.dialog.set(false));
+    if (this.isDirty()) confirmDiscard(this.confirm, () => this.dialog.set(false));
     else this.dialog.set(false);
+  }
+
+  private isDirty(): boolean {
+    return this.dialog() && this.snapshot() !== this.baseline;
   }
 
   private snapshot(): string {

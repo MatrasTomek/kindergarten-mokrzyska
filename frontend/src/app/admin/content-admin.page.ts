@@ -1,5 +1,5 @@
-import { isPlatformBrowser } from '@angular/common';
-import { Component, DestroyRef, ElementRef, inject, PLATFORM_ID, signal, viewChild } from '@angular/core';
+import { Component, ElementRef, inject, signal, viewChild } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { Button } from 'primeng/button';
@@ -17,6 +17,7 @@ import { AdminContentItem, ContentInput } from '../core/models';
 import { formatSize } from '../public/content/format-size';
 import { ImageUploaderComponent } from '../shared/images/image-uploader.component';
 import { RichTextComponent } from '../shared/rich-text.component';
+import { protectUnsaved } from './protect-unsaved';
 import { LeaveConfirmable } from './unsaved-changes.guard';
 import { confirmDiscard } from '../shared/confirm-discard';
 import { focusAfterConfirm } from '../shared/focus-after-confirm';
@@ -146,22 +147,16 @@ export class ContentAdminPage implements LeaveConfirmable {
   protected editId: string | null = null;
   protected draft: ContentInput = emptyDraft(CONTENT_PAGES[0].slug, 1);
   private editVersion = 0;
+  /** Po konflikcie edycji lista ma starą treść i wersję: wczytujemy ją od nowa przy zamknięciu okna. */
+  private staleList = false;
   private baseline = '';
+  readonly confirmLeave = protectUnsaved(() => this.isDirty());
   private loadSeq = 0;
   private opener: HTMLElement | null = null;
   private readonly heading = viewChild<ElementRef<HTMLElement>>('heading');
 
   constructor() {
     this.load();
-    if (isPlatformBrowser(inject(PLATFORM_ID))) {
-      const onUnload = (e: BeforeUnloadEvent) => {
-        if (!this.isDirty()) return;
-        e.preventDefault();
-        e.returnValue = '';
-      };
-      window.addEventListener('beforeunload', onUnload);
-      inject(DestroyRef).onDestroy(() => window.removeEventListener('beforeunload', onUnload));
-    }
   }
 
   protected selectPage(slug: string): void {
@@ -204,23 +199,13 @@ export class ContentAdminPage implements LeaveConfirmable {
    */
   protected requestClose(): void {
     if (this.saving()) return;
-    if (this.isDirty()) confirmDiscard(this.confirm, () => this.dialog.set(false));
-    else this.dialog.set(false);
+    if (this.isDirty()) confirmDiscard(this.confirm, () => this.close());
+    else this.close();
   }
 
-  confirmLeave(): Promise<boolean> {
-    if (!this.isDirty()) return Promise.resolve(true);
-    return new Promise((resolve) =>
-      this.confirm.confirm({
-        header: 'Niezapisane zmiany',
-        message: 'Masz niezapisane zmiany. Opuścić stronę?',
-        acceptLabel: 'Opuść',
-        rejectLabel: 'Zostań',
-        acceptButtonProps: { severity: 'danger' },
-        accept: () => resolve(true),
-        reject: () => resolve(false),
-      }),
-    );
+  private close(): void {
+    this.dialog.set(false);
+    if (this.staleList) this.load();
   }
 
   protected onPdf(e: Event): void {
@@ -277,6 +262,7 @@ export class ContentAdminPage implements LeaveConfirmable {
       error: (e) => {
         this.saving.set(false);
         this.saveError.set(apiErrorMessage(e));
+        if (e instanceof HttpErrorResponse && e.status === 409) this.staleList = true;
       },
     });
   }
@@ -304,6 +290,7 @@ export class ContentAdminPage implements LeaveConfirmable {
 
   protected load(): void {
     const seq = ++this.loadSeq;
+    this.staleList = false;
     this.error.set(null);
     this.items.set(null);
     this.api.content(this.page()).subscribe({
@@ -315,7 +302,8 @@ export class ContentAdminPage implements LeaveConfirmable {
   protected restoreFocus(): void {
     const el = this.opener;
     this.opener = null;
-    focusAfterConfirm(el);
+    // Lista wczytana od nowa: przycisku, który otworzył okno, już nie ma.
+    focusAfterConfirm(el && !el.isConnected ? this.heading()?.nativeElement : el);
   }
 
   private rememberOpener(): void {

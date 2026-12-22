@@ -212,3 +212,32 @@ test('group dialog: Esc and X with unsaved edits ask first, „Zostań” keeps 
   await question.getByRole('button', { name: 'Zamknij', exact: true }).click();
   await expect(dialog).toBeHidden();
 });
+
+test('phone Back with unsaved edits: one question, „Zostań” keeps the text and Wyloguj still works', async ({ page }) => {
+  await login(page, ADMIN);
+  await page.getByRole('link', { name: '+ Nowy wpis' }).click();
+  await page.getByLabel('Tytuł *').fill('Niezapisany tytuł');
+  const question = page.getByRole('alertdialog', { name: 'Niezapisane zmiany' });
+  const logout = page.getByRole('button', { name: 'Wyloguj' });
+  await logout.click();
+  await expect(question).toBeVisible();
+  await page.evaluate(() => history.back());
+  await question.getByRole('button', { name: 'Zostań' }).click();
+  await expect(question).toBeHidden();
+  await expect(page).toHaveURL(/\/admin\/wpisy\/nowy$/);
+  await expect(page.getByLabel('Tytuł *')).toHaveValue('Niezapisany tytuł');
+  await expect(logout).toBeFocused();
+  await logout.click();
+  await question.getByRole('button', { name: 'Opuść' }).click();
+  await page.waitForURL('**/admin/logowanie');
+
+  // Okno edycji grupy: „Wstecz” też pyta.
+  await login(page, ADMIN);
+  await page.getByRole('link', { name: 'Grupy', exact: true }).click();
+  await page.getByRole('button', { name: 'Edytuj Pingwinki' }).click();
+  await page.getByRole('dialog', { name: 'Edytuj grupę' }).getByLabel('Opis').fill('Niezapisany opis');
+  await page.evaluate(() => history.back());
+  await question.getByRole('button', { name: 'Zostań' }).click();
+  await expect(page.getByRole('dialog', { name: 'Edytuj grupę' }).getByLabel('Opis')).toHaveValue('Niezapisany opis');
+  await expect(page).toHaveURL(/\/admin\/grupy$/);
+});

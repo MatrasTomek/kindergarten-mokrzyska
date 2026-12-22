@@ -1,5 +1,5 @@
 import { DOCUMENT } from '@angular/common';
-import { Component, inject, signal, viewChild } from '@angular/core';
+import { Component, inject, viewChild } from '@angular/core';
 import { Router, RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { Button } from 'primeng/button';
@@ -9,6 +9,7 @@ import { A11yToolbarComponent } from '../a11y/a11y-toolbar.component';
 import { LEAVE_CONFIRMED, LeaveConfirmable } from '../admin/unsaved-changes.guard';
 import { apiErrorMessage } from '../core/api-error';
 import { AuthService } from '../core/auth/auth.service';
+import { focusAfterConfirm } from '../shared/focus-after-confirm';
 
 @Component({
   selector: 'app-admin-layout',
@@ -23,7 +24,7 @@ import { AuthService } from '../core/auth/auth.service';
       <strong class="title">Panel administracyjny</strong>
       <span class="spacer"></span>
       <span class="user">{{ auth.user()?.name }}</span>
-      <p-button label="Wyloguj" severity="secondary" size="small" [disabled]="loggingOut()" (onClick)="logout()" />
+      <p-button label="Wyloguj" severity="secondary" size="small" (onClick)="logout($event)" />
     </header>
     <div class="body">
       <nav aria-label="Menu panelu">
@@ -73,7 +74,7 @@ export class AdminLayoutComponent {
   private readonly doc = inject(DOCUMENT);
   private readonly messages = inject(MessageService);
   private readonly outlet = viewChild.required(RouterOutlet);
-  protected readonly loggingOut = signal(false);
+  private loggingOut = false;
 
   /** href="#main" z <base href="/"> nawigowałby na stronę główną — przenosimy fokus ręcznie. */
   protected skipToMain(event: Event): void {
@@ -85,17 +86,23 @@ export class AdminLayoutComponent {
    * Najpierw pytamy o niezapisane zmiany („Zostań” = nadal zalogowany), potem kończymy sesję, a stronę opuszczamy
    * dopiero po udanym wylogowaniu: przy awarii zostają panel, wpisany tekst i przycisk do ponownej próby.
    */
-  protected async logout(): Promise<void> {
-    if (this.loggingOut()) return;
-    this.loggingOut.set(true);
+  protected async logout(event: Event): Promise<void> {
+    // Bez atrybutu disabled: wyłączony przycisk gubi fokus, a drugie kliknięcie i tak zatrzymuje `loggingOut`.
+    const button = (event.target as HTMLElement).closest('button');
+    if (!(await this.confirmLeave())) {
+      focusAfterConfirm(button);
+      return;
+    }
+    if (this.loggingOut) return;
+    this.loggingOut = true;
     try {
-      if (!(await this.confirmLeave())) return;
       await this.auth.logout();
       await this.router.navigate(['/admin/logowanie'], { info: LEAVE_CONFIRMED });
     } catch (e) {
       this.messages.add({ severity: 'error', summary: 'Nie udało się wylogować', detail: apiErrorMessage(e), life: 10_000 });
+      focusAfterConfirm(button);
     } finally {
-      this.loggingOut.set(false);
+      this.loggingOut = false;
     }
   }
 

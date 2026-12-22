@@ -303,6 +303,21 @@ describe('UsersAdminPage', () => {
       expect(dialogOf(f).visible).toBe(false);
     });
 
+    it('leaving the page (Back, reload) asks only when the open dialog has unsaved edits', async () => {
+      const { page } = setup();
+      const leave = () => (page as unknown as { confirmLeave: () => Promise<boolean> }).confirmLeave();
+      const reloadBlocked = () => !window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+      const service = TestBed.inject(ConfirmationService);
+      const confirm = vi.spyOn(service, 'confirm').mockImplementation((c) => { c.reject?.(); return service; });
+      page.openEdit(U2);
+      expect(await leave()).toBe(true);
+      expect(reloadBlocked()).toBe(false);
+      page.name = 'Inne nazwisko';
+      expect(await leave()).toBe(false);
+      expect(confirm).toHaveBeenCalledOnce();
+      expect(reloadBlocked()).toBe(true);
+    });
+
     it('unsaved edits: asks, stays open until „Zamknij” is chosen', () => {
       const { f, page } = setup();
       const confirm = vi.spyOn(TestBed.inject(ConfirmationService), 'confirm');

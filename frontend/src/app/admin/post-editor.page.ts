@@ -1,6 +1,5 @@
-import { isPlatformBrowser } from '@angular/common';
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, DestroyRef, effect, inject, input, PLATFORM_ID, signal } from '@angular/core';
+import { Component, computed, effect, inject, input, signal } from '@angular/core';
 import { AbstractControl, FormControl, FormGroup, ReactiveFormsModule, ValidationErrors, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { ConfirmationService, MessageService } from 'primeng/api';
@@ -17,6 +16,8 @@ import { AuthService } from '../core/auth/auth.service';
 import { Group, PostImage, PostInput, Status } from '../core/models';
 import { ImageUploaderComponent } from '../shared/images/image-uploader.component';
 import { RichTextComponent } from '../shared/rich-text.component';
+import { protectUnsaved } from './protect-unsaved';
+import { LeaveConfirmable } from './unsaved-changes.guard';
 
 interface PostFormValue { title: string; excerpt: string; body: string; news: boolean; groupIds: string[]; status: Status }
 
@@ -40,7 +41,7 @@ const requiredTrimmed = (c: AbstractControl): ValidationErrors | null =>
   selector: 'app-post-editor-page',
   imports: [ReactiveFormsModule, RouterLink, Button, Checkbox, InputText, MultiSelect, RadioButton, Textarea, RichTextComponent, ImageUploaderComponent],
   template: `
-    <h1>{{ id() ? 'Edycja wpisu' : 'Nowy wpis' }}</h1>
+    <h1>{{ id() || existing() ? 'Edycja wpisu' : 'Nowy wpis' }}</h1>
     @if (loadError(); as msg) {
       <div role="alert" class="error">
         <p>{{ msg }}</p>
@@ -87,7 +88,7 @@ const requiredTrimmed = (c: AbstractControl): ValidationErrors | null =>
         @if (uploading()) { <span role="status">Trwa wysyłanie zdjęć…</span> }
         <a routerLink="/admin/wpisy">Anuluj</a>
         <span class="spacer"></span>
-        @if (id() && auth.isAdmin()) {
+        @if (existing() && auth.isAdmin()) {
           <p-button data-test="delete" label="Usuń wpis" severity="danger" [outlined]="true" (onClick)="remove()" />
         }
       </div>
@@ -106,7 +107,7 @@ const requiredTrimmed = (c: AbstractControl): ValidationErrors | null =>
     .opt { display: inline-flex; gap: .5rem; align-items: center; }
   `,
 })
-export class PostEditorPage {
+export class PostEditorPage implements LeaveConfirmable {
   private readonly api = inject(AdminApi);
   private readonly publicApi = inject(PublicApi);
   private readonly router = inject(Router);
@@ -132,8 +133,10 @@ export class PostEditorPage {
   private readonly loadedId = signal<string | null | undefined>(undefined);
   /** Bez tego zapis pustego formularza przed końcem wczytywania skasowałby treść wpisu. */
   protected readonly ready = computed(() => this.loadedId() === this.id());
-  private version = 0;
+  /** Wpis na serwerze: wczytany albo właśnie utworzony. Jest = kolejny zapis to PUT (nigdy drugi POST tego samego wpisu). */
+  protected readonly existing = signal<{ id: string; version: number } | null>(null);
   private baseline = '';
+  readonly confirmLeave = protectUnsaved(() => this.isDirty());
 
   constructor() {
     this.publicApi.groups().subscribe((g) => this.groups.set(g));
@@ -143,12 +146,13 @@ export class PostEditorPage {
       if (!id) return;
       this.loadError.set(null);
       this.loadedId.set(null);
+      this.existing.set(null);
       // Odpowiedź dla poprzedniego :id jest anulowana, gdy id się zmieni.
       const sub = this.api.post(id).subscribe({
         next: (p) => {
           this.form.setValue({ title: p.title, excerpt: p.excerpt, body: p.body, news: p.targets.news, groupIds: p.targets.groupIds, status: p.status });
           this.images.set(p.images);
-          this.version = p.version;
+          this.existing.set({ id, version: p.version });
           this.baseline = this.snapshot();
           this.loadedId.set(id);
         },
@@ -156,16 +160,6 @@ export class PostEditorPage {
       });
       onCleanup(() => sub.unsubscribe());
     });
-
-    if (isPlatformBrowser(inject(PLATFORM_ID))) {
-      const onUnload = (e: BeforeUnloadEvent) => {
-        if (!this.isDirty()) return;
-        e.preventDefault();
-        e.returnValue = '';
-      };
-      window.addEventListener('beforeunload', onUnload);
-      inject(DestroyRef).onDestroy(() => window.removeEventListener('beforeunload', onUnload));
-    }
   }
 
   private snapshot(): string {
@@ -176,37 +170,18 @@ export class PostEditorPage {
     return this.uploading() || this.snapshot() !== this.baseline;
   }
 
-  confirmLeave(): Promise<boolean> {
-    if (!this.isDirty()) return Promise.resolve(true);
-    return new Promise((resolve) =>
-      this.confirm.confirm({
-        header: 'Niezapisane zmiany',
-        message: 'Masz niezapisane zmiany. Opuścić stronę?',
-        acceptLabel: 'Opuść',
-        rejectLabel: 'Zostań',
-        acceptButtonProps: { severity: 'danger' },
-        accept: () => resolve(true),
-        reject: () => resolve(false),
-      }),
-    );
-  }
-
   protected save(): void {
     if (!this.ready() || this.form.invalid || this.uploading() || this.saving()) return;
     const input = buildPostInput(this.form.getRawValue(), this.images());
-    const id = this.id();
+    const existing = this.existing();
     const sent = this.snapshot();
     this.saving.set(true);
-    (id ? this.api.updatePost(id, { ...input, version: this.version }) : this.api.createPost(input)).subscribe({
+    (existing ? this.api.updatePost(existing.id, { ...input, version: existing.version }) : this.api.createPost(input)).subscribe({
       next: (saved) => {
-        if (id) {
-          // Tekst dopisany w trakcie zapisu jest nadal niezapisany: strażnik zapyta, a po „Zostań” można zapisać ponownie.
-          this.version = saved.version;
-          this.baseline = sent;
-          this.saving.set(false);
-        } else {
-          this.baseline = this.snapshot();
-        }
+        // Zmiany z czasu zapisywania są nadal niezapisane: strażnik zapyta, a po „Zostań” można zapisać ponownie.
+        this.existing.set({ id: saved.id, version: saved.version });
+        this.baseline = sent;
+        this.saving.set(false);
         this.messages.add({ severity: 'success', summary: 'Wpis zapisany' });
         void this.router.navigate(['/admin/wpisy']);
       },
@@ -220,7 +195,7 @@ export class PostEditorPage {
   }
 
   protected remove(): void {
-    const id = this.id();
+    const id = this.existing()?.id;
     if (!id) return;
     this.confirm.confirm({
       header: 'Usunąć wpis?',

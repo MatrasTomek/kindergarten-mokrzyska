@@ -11,6 +11,8 @@ import { apiErrorMessage } from '../core/api-error';
 import { Group, GroupInput } from '../core/models';
 import { confirmDiscard } from '../shared/confirm-discard';
 import { focusAfterConfirm } from '../shared/focus-after-confirm';
+import { protectUnsaved } from './protect-unsaved';
+import { LeaveConfirmable } from './unsaved-changes.guard';
 
 @Component({
   selector: 'app-groups-admin-page',
@@ -74,7 +76,7 @@ import { focusAfterConfirm } from '../shared/focus-after-confirm';
     .list th, .list td { text-align: left; padding: .5rem; border-bottom: 1px solid #e5e7eb; }
   `,
 })
-export class GroupsAdminPage {
+export class GroupsAdminPage implements LeaveConfirmable {
   private readonly api = inject(AdminApi);
   private readonly confirm = inject(ConfirmationService);
   private readonly messages = inject(MessageService);
@@ -83,6 +85,7 @@ export class GroupsAdminPage {
   protected readonly saving = signal(false);
   protected readonly dialog = signal(false);
   private baseline = '';
+  readonly confirmLeave = protectUnsaved(() => this.isDirty());
   protected editId: string | null = null;
   protected draft: GroupInput = { name: '', order: 0, description: '' };
   private readonly heading = viewChild<ElementRef<HTMLElement>>('heading');
@@ -114,8 +117,12 @@ export class GroupsAdminPage {
    */
   protected requestClose(): void {
     if (this.saving()) return;
-    if (this.snapshot() !== this.baseline) confirmDiscard(this.confirm, () => this.dialog.set(false));
+    if (this.isDirty()) confirmDiscard(this.confirm, () => this.dialog.set(false));
     else this.dialog.set(false);
+  }
+
+  private isDirty(): boolean {
+    return this.dialog() && this.snapshot() !== this.baseline;
   }
 
   private snapshot(): string {
