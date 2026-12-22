@@ -8,8 +8,8 @@ import { HEADERS, HEADER_WIDTHS, SEASONS, START_WIDTHS } from './optimize-images
 
 const OUT = join(dirname(fileURLToPath(import.meta.url)), '..', 'frontend', 'public', 'images-kindergarten');
 
-/** Budżety ze specyfikacji (sekcja 6): baner desktop ≤ 250 kB, telefon ≤ 120 kB, nagłówek podstrony ≤ 100 kB. */
-const BUDGET = { 'start-1920': 250_000, 'start-768': 120_000, 'headers-960': 100_000 };
+/** Budżety ze specyfikacji (sekcja 6): baner desktop ≤ 250 kB (1280 px: ≤ 180 kB), telefon ≤ 120 kB, nagłówek podstrony ≤ 100 kB. */
+const BUDGET = { 'start-1920': 250_000, 'start-1280': 180_000, 'start-768': 120_000, 'headers-960': 100_000 };
 
 for (const season of SEASONS) {
   for (const w of START_WIDTHS) {
