@@ -18,6 +18,8 @@ use Tests\HookClock;
 /** Dziwne albo złośliwe żądania i awarie dają opisany błąd, a nie 500. */
 final class RobustnessTest extends ApiTestCase
 {
+    private const PASSWORDS = ['małpa' => 'Tajne@Haslo99', 'apostrof' => "Tajne@'Haslo99", 'spacja' => 'Tajne@ Haslo99'];
+
     #[DataProvider('hugePages')]
     public function testHugePageNumberIsEmptyPage(string $path): void
     {
@@ -83,10 +85,13 @@ final class RobustnessTest extends ApiTestCase
         self::assertSame(['code' => 'INTERNAL', 'message' => 'Wystąpił błąd serwera.'], $this->json($api)['error']);
     }
 
-    public function testDatabasePasswordIsNotLogged(): void
+    /** Tylko nazwa przypadku w argumencie: samo hasło byłoby w śladzie stosu przez ten test, a nie przez aplikację. */
+    #[DataProvider('passwords')]
+    public function testDatabasePasswordIsNotLogged(string $case): void
     {
-        // Hasło z niezakodowanym „@”: sterownik odrzuca adres i cytuje go w całości w komunikacie.
-        $config = Config::fromEnv(['APP_ENV' => 'prod', 'MONGO_URI' => 'mongodb+srv://dyrektor:Tajne@Haslo99@cluster.invalid/', 'MONGO_DB' => 'x', 'JWT_SECRET' => str_repeat('x', 40), 'UPLOAD_DIR' => $this->uploadDir]);
+        $password = self::PASSWORDS[$case];
+        // Niezakodowane znaki specjalne: sterownik odrzuca adres i cytuje go w całości w komunikacie.
+        $config = Config::fromEnv(['APP_ENV' => 'prod', 'MONGO_URI' => "mongodb+srv://dyrektor:$password@cluster.invalid/", 'MONGO_DB' => 'x', 'JWT_SECRET' => str_repeat('x', 40), 'UPLOAD_DIR' => $this->uploadDir]);
         $app = AppFactory::create($config, Database::lazy($config), $this->clock, dirname(__DIR__, 2), []);
         $file = $this->uploadDir . '/error.log';
         $log = ini_set('error_log', $file);
@@ -100,6 +105,12 @@ final class RobustnessTest extends ApiTestCase
         self::assertStringContainsString('SEO: ', $logged);
         self::assertStringNotContainsString('Tajne', $logged);
         self::assertStringNotContainsString('Haslo99', $logged);
+    }
+
+    /** @return list<array{string}> */
+    public static function passwords(): array
+    {
+        return array_map(fn (string $case) => [$case], array_keys(self::PASSWORDS));
     }
 
     public function testLazyDatabaseWorksLikeConnected(): void

@@ -16,6 +16,7 @@ final class JsonErrorHandler
     public function __construct(
         private readonly ResponseFactoryInterface $factory,
         private readonly bool $showDetails,
+        private readonly string $mongoUri = '',
     ) {
     }
 
@@ -35,9 +36,9 @@ final class JsonErrorHandler
         };
         $error = ['code' => $code, 'message' => $message];
         if ($status === 500) {
-            error_log(MongoUriRedactor::redact((string) $e)); // sterownik bazy cytuje w wyjątkach cały MONGO_URI
+            error_log(MongoUriRedactor::redact((string) $e, $this->mongoUri)); // sterownik bazy cytuje w wyjątkach cały MONGO_URI
             if ($this->showDetails) {
-                $error['details'] = MongoUriRedactor::redact($e->getMessage());
+                $error['details'] = MongoUriRedactor::redact($e->getMessage(), $this->mongoUri);
             }
         }
         return Json::write($this->factory->createResponse(), ['error' => $error], $status);

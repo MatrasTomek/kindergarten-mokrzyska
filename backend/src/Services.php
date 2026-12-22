@@ -99,7 +99,7 @@ final class Services
             new ContentService($contentItems, $this->posts, $this->sanitizer, $this->uploads, $clock)
         );
         // prod: /www/api/src → /www/index.csr.html (powłoka z buildu frontu); dev/testy: brak pliku → powłoka zastępcza
-        $this->seoPageController = new SeoPageController($this->posts, $this->groups, dirname(__DIR__, 2) . '/index.csr.html');
+        $this->seoPageController = new SeoPageController($this->posts, $this->groups, dirname(__DIR__, 2) . '/index.csr.html', $config->mongoUri);
         $this->sitemapController = new SitemapController($this->posts, $this->groups);
         // Ustawienia kopii czytane dopiero przy żądaniu - błędne BACKUP_NOTIFY_EMAIL nie blokuje reszty API.
         $this->backupController = new BackupController($config, $db, $clock, $env, $apiRoot);

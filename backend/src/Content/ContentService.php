@@ -77,7 +77,9 @@ final class ContentService
         } catch (ApiException) {
             return false; // np. zdjęcie usunięte przez drugą osobę: to też konflikt, a nie błąd formularza
         }
-        return array_intersect_key($stored, $submitted) == $submitted; // == : ObjectId porównujemy wartością
+        // Porównanie przez JSON: ObjectId według wartości, a teksty dokładnie (== uznałoby tytuły „1” i „01” za równe).
+        $fields = array_map(fn (string $key): mixed => $stored[$key] ?? null, array_keys($submitted));
+        return json_encode($fields) === json_encode(array_values($submitted));
     }
 
     public function delete(ObjectId $id): void

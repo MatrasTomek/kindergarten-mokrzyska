@@ -23,6 +23,7 @@ final class SeoPageController
         private readonly PostRepository $posts,
         private readonly GroupRepository $groups,
         private readonly string $shellPath,
+        private readonly string $mongoUri = '',
     ) {
     }
 
@@ -73,7 +74,7 @@ final class SeoPageController
         try {
             return $lookup();
         } catch (\Throwable $e) {
-            error_log('SEO: ' . MongoUriRedactor::message($e));
+            error_log('SEO: ' . MongoUriRedactor::message($e, $this->mongoUri));
             return false;
         }
     }

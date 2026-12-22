@@ -85,6 +85,16 @@ final class EditConflictTest extends ApiTestCase
         self::assertSame(400, $this->request('PUT', "$url/{$item['id']}", $input + ['images' => [], 'version' => ['$gt' => 0]], $t)->getStatusCode());
     }
 
+    public function testStaleSaveWithSimilarNumericTitleIsConflict(): void
+    {
+        // PHP uważa '1' i '01' za równe przy ==; to nadal inny tytuł, więc nie „już zapisane”.
+        $t = $this->token();
+        $input = ['title' => '1', 'images' => []] + self::editors()['wpis'][2];
+        $item = $this->json($this->request('POST', '/api/admin/posts', $input, $t));
+        $this->request('PUT', "/api/admin/posts/{$item['id']}", $input + ['version' => 1], $t);
+        self::assertSame(409, $this->request('PUT', "/api/admin/posts/{$item['id']}", ['title' => '01', 'version' => 1] + $input, $t)->getStatusCode());
+    }
+
     public function testOnlyOneOfTwoSimultaneousUpdatesWins(): void
     {
         $item = $this->json($this->request('POST', '/api/admin/posts', self::editors()['wpis'][2] + ['images' => []], $this->token()));
