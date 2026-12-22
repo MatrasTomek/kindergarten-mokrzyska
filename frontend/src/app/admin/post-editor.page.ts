@@ -1,5 +1,5 @@
 import { HttpErrorResponse } from '@angular/common/http';
-import { Component, computed, effect, inject, input, signal } from '@angular/core';
+import { Component, computed, DestroyRef, effect, inject, input, signal } from '@angular/core';
 import { AbstractControl, FormControl, FormGroup, ReactiveFormsModule, ValidationErrors, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { ConfirmationService, MessageService } from 'primeng/api';
@@ -111,6 +111,7 @@ export class PostEditorPage implements LeaveConfirmable {
   private readonly api = inject(AdminApi);
   private readonly publicApi = inject(PublicApi);
   private readonly router = inject(Router);
+  private readonly destroyRef = inject(DestroyRef);
   private readonly messages = inject(MessageService);
   private readonly confirm = inject(ConfirmationService);
   protected readonly auth = inject(AuthService);
@@ -133,7 +134,7 @@ export class PostEditorPage implements LeaveConfirmable {
   private readonly loadedId = signal<string | null | undefined>(undefined);
   /** Bez tego zapis pustego formularza przed końcem wczytywania skasowałby treść wpisu. */
   protected readonly ready = computed(() => this.loadedId() === this.id());
-  /** Wpis na serwerze: wczytany albo właśnie utworzony. Jest = kolejny zapis to PUT (nigdy drugi POST tego samego wpisu). */
+  /** Wpis na serwerze: wczytany albo właśnie utworzony. Jest = kolejny zapis to PUT, a nie drugi taki sam wpis. */
   protected readonly existing = signal<{ id: string; version: number } | null>(null);
   private baseline = '';
   readonly confirmLeave = protectUnsaved(() => this.isDirty());
@@ -183,7 +184,8 @@ export class PostEditorPage implements LeaveConfirmable {
         this.baseline = sent;
         this.saving.set(false);
         this.messages.add({ severity: 'success', summary: 'Wpis zapisany' });
-        void this.router.navigate(['/admin/wpisy']);
+        // Użytkownik wyszedł, zanim zapis się skończył: nie przenosimy go z innej strony.
+        if (!this.destroyRef.destroyed) void this.router.navigate(['/admin/wpisy']);
       },
       error: (e) => {
         this.saving.set(false);

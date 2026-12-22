@@ -111,6 +111,18 @@ describe('leaving the panel page with unsaved changes', () => {
     expect(question()?.textContent).toContain('Masz niezapisane zmiany');
   });
 
+  it('a save finished after leaving the editor does not move the user from the page they are on now', async () => {
+    editor.form.controls.title.setValue('Bal');
+    editor.save();
+    const leaving = router.navigateByUrl('/admin/logowanie');
+    await settle();
+    await click('Opuść');
+    expect(await leaving).toBe(true);
+    http.expectOne((r) => r.method === 'POST' && r.url === '/api/admin/posts').flush({ id: 'n1', version: 1 });
+    await settle();
+    expect(router.url).toBe('/admin/logowanie');
+  });
+
   it('Back pressed while the logout question is open: one question, and Wyloguj works after „Zostań”', async () => {
     editor.form.controls.title.setValue('x');
     let asked = 0;
