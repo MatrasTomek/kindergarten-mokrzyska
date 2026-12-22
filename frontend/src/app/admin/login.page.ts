@@ -7,6 +7,7 @@ import { Message } from 'primeng/message';
 import { Password } from 'primeng/password';
 import { apiErrorMessage } from '../core/api-error';
 import { AuthService } from '../core/auth/auth.service';
+import { LoginInfo } from '../core/auth/guards';
 import { SITE_NAME } from '../core/config';
 
 @Component({
@@ -39,7 +40,7 @@ export class LoginPage {
   protected email = '';
   protected password = '';
   protected readonly busy = signal(false);
-  protected readonly error = signal<string | null>(null);
+  protected readonly error = signal((this.router.currentNavigation()?.extras.info as Partial<LoginInfo> | undefined)?.loginError ?? null);
 
   protected async submit(): Promise<void> {
     this.busy.set(true);

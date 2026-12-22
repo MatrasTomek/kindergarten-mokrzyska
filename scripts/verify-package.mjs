@@ -113,6 +113,41 @@ function seoRulesOk(text) {
   );
 }
 
+/** /.htaccess: `RewriteRule <wzorzec> - [F]` bez warunku, przed pierwszą regułą przepuszczającą `- [L]`; /.well-known zostaje. */
+function dotfilesDeniedOk(text) {
+  const lines = text.split(/\r?\n/).map((l) => l.trim());
+  const pass = lines.findIndex((l) => /^RewriteRule \S+ - \[L\]$/.test(l));
+  const rule = lines.findIndex((l) => /^RewriteRule \S+ - \[F\]$/.test(l));
+  if (rule === -1 || pass === -1 || rule > pass || /^RewriteCond /.test(lines[rule - 1] ?? '')) return false;
+  const pattern = new RegExp(lines[rule].split(/\s+/)[1]);
+  return (
+    ['.ovhconfig', '.env', '.git/config', 'media/.ukryty', '.well-known-kopia'].every((p) => pattern.test(p)) &&
+    !['', 'index.html', 'logo.jpg', 'grupy/pingwinki', '.well-known/acme-challenge/x1'].some((p) => pattern.test(p))
+  );
+}
+
+/** Cache-Control, jaki Apache ustawi dla pliku: ostatni pasujący blok <FilesMatch> wygrywa. */
+function cacheControlFor(text, file) {
+  const blocks = [...text.matchAll(/<FilesMatch "([^"]+)">\s*Header set Cache-Control "([^"]+)"\s*<\/FilesMatch>/g)];
+  return blocks.filter(([, pattern]) => new RegExp(pattern).test(file)).at(-1)?.[2] ?? '';
+}
+
+/**
+ * /.htaccess: rok + immutable tylko dla nazw z hashem buildu (Angular outputHashing: `-` + 8 znaków A–Z0–9, np.
+ * chunk-Z5T2DTCG.js); pliki o stałej nazwie najwyżej dzień. `scripts`: JS i CSS z buildu — wykrywa zmianę postaci hasha.
+ */
+function cacheRulesOk(text, scripts) {
+  const cache = (file) => cacheControlFor(text, file);
+  const maxAge = (file) => Number(/max-age=(\d+)/.exec(cache(file))?.[1] ?? NaN);
+  const hashed = ['chunk-Z5T2DTCG.js', 'styles-IF7ISGPO.css', 'nunito-latin-400-normal-STXQN3YV.woff2', ...scripts];
+  const fixed = ['logo.jpg', 'favicon.ico', 'apple-touch-icon.png', '10-960.webp', 'spring-1920.webp', 'candy-cane.svg'];
+  return (
+    hashed.every((f) => maxAge(f) === 31536000 && cache(f).includes('immutable')) &&
+    fixed.every((f) => maxAge(f) <= 86400 && !cache(f).includes('immutable')) &&
+    cache('index.html') === 'no-cache'
+  );
+}
+
 /** /.htaccess: HSTS, zakaz osadzania w ramkach, CSP z object-src/base-uri/frame-ancestors. */
 function securityHeadersOk(text) {
   const csp = cspFromHtaccess(text) ?? '';
@@ -155,6 +190,9 @@ export function verifyPackage(dir) {
   );
   check('.htaccess: www → bez www (301); /wpis/*, /grupy/*, /sitemap.xml → api/index.php przed fallbackiem SPA', seoRulesOk(htaccess));
   check('.htaccess: nagłówki bezpieczeństwa (CSP, HSTS, X-Frame-Options)', securityHeadersOk(htaccess));
+  check('.htaccess: pliki ukryte (.ovhconfig, .env, .git) → 403, /.well-known (Let’s Encrypt) dostępne', dotfilesDeniedOk(htaccess));
+  const scripts = existsSync(dir) ? readdirSync(dir).filter((f) => /\.(js|css)$/.test(f)) : [];
+  check('.htaccess: cache na rok tylko dla plików z hashem buildu, reszta najwyżej dzień, HTML no-cache', cacheRulesOk(htaccess, scripts));
   const missingHashes = missingCspHashes(dir, htaccess);
   check('.htaccess: CSP obejmuje wszystkie skrypty inline z HTML', missingHashes.length === 0, `brak: ${missingHashes.join(' ')}`);
   check('robots.txt ze wskazaniem sitemap.xml', /^Sitemap: https:\/\/\S+\/sitemap\.xml$/m.test(read(join(dir, 'robots.txt'))));

@@ -1,5 +1,5 @@
 import AxeBuilder from '@axe-core/playwright';
-import { expect, Page, test } from '@playwright/test';
+import { expect, Locator, Page, test } from '@playwright/test';
 import { ADMIN, adminToken, login, makeImage } from './fixtures';
 
 const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa'];
@@ -146,21 +146,64 @@ test('home tiles and site name fit a phone at 150% text without horizontal scrol
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
 });
 
+test('lists fit a phone at 125% and 150% text without horizontal scroll', async ({ page, request }) => {
+  test.setTimeout(90_000);
+  const headers = { Authorization: `Bearer ${await adminToken(request)}` };
+  // Najtrudniejszy przypadek: słowo i nazwa pliku bez miejsca na złamanie wiersza.
+  const long = `Najdluzszeslowobezspacji${'abcdefghij'.repeat(5)}`;
+  const post = await request.post('/api/admin/posts', {
+    headers,
+    data: { title: long, excerpt: '', body: '<p>Treść</p>', images: [], targets: { news: true, groupIds: [] }, status: 'published' },
+  });
+  expect(post.status()).toBe(201);
+  const pdf = await request.post('/api/admin/uploads/pdf', {
+    headers,
+    multipart: { file: { name: `${long}.pdf`, mimeType: 'application/pdf', buffer: Buffer.from('%PDF-1.4\n1 0 obj\n<<>>\nendobj\ntrailer\n<<>>\n%%EOF\n') } },
+  });
+  expect(pdf.status()).toBe(201);
+  const item = await request.post('/api/admin/content', {
+    headers,
+    data: { page: 'dokumenty', title: long, body: `<p>${long}</p>`, attachments: [await pdf.json()], images: [], order: 99, status: 'published' },
+  });
+  expect(item.status()).toBe(201);
+  const lists = [['/aktualnosci', 'Aktualności', '.grid app-post-card'], ['/dokumenty', 'Dokumenty', '.attachments li'], ['/grupy', 'Grupy', '.groups li']] as const;
+  try {
+    for (const fontScale of [1, 2]) {
+      await page.addInitScript((s) => localStorage.setItem('a11y', JSON.stringify({ fontScale: s, contrast: false, readableFont: false, grayscale: false })), fontScale);
+      for (const [path, h1, card] of lists) {
+        await page.goto(path);
+        await expectRendered(page, h1);
+        await expect(page.locator('html')).toHaveClass(new RegExp(`a11y-font-${fontScale}`));
+        await expect(page.locator(card).first()).toBeVisible();
+        for (const width of [320, 375, 390]) {
+          await page.setViewportSize({ width, height: 800 });
+          const { scroll, client } = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }));
+          expect(scroll, `${path} ${width}px, tekst ${fontScale === 1 ? 125 : 150}%`).toBeLessThanOrEqual(client);
+        }
+      }
+    }
+  } finally {
+    await request.delete(`/api/admin/content/${(await item.json()).id}`, { headers });
+    await request.delete(`/api/admin/posts/${(await post.json()).id}`, { headers });
+  }
+});
+
 for (const readableFont of [false, true]) {
-  test(`banner grows with 150% text on a 320px phone and keeps the tag and heading inside (readable font: ${readableFont})`, async ({ page }) => {
+  test(`banner controls stay inside the banner and the screen at 150% text on a 320px phone (readable font: ${readableFont})`, async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 800 });
     await page.addInitScript((rf) => localStorage.setItem('a11y', JSON.stringify({ fontScale: 2, contrast: false, readableFont: rf, grayscale: false })), readableFont);
     await page.goto('/');
     await expectRendered(page, /^Publiczne Przedszkole Parafialne w Mokrzyskach/);
     const banner = (await page.locator('app-banner-slider').boundingBox())!;
-    for (const el of [page.getByRole('heading', { level: 1 }), page.locator('app-banner-slider .tag')]) {
-      const box = (await el.boundingBox())!;
+    const buttons = await page.getByRole('group', { name: 'Pokaz zdjęć przedszkola' }).getByRole('button').all();
+    expect(buttons).toHaveLength(7);
+    for (const button of buttons) {
+      const box = (await button.boundingBox())!;
+      expect(box.x).toBeGreaterThanOrEqual(0);
+      expect(box.x + box.width).toBeLessThanOrEqual(320);
       expect(box.y).toBeGreaterThanOrEqual(banner.y);
       expect(box.y + box.height).toBeLessThanOrEqual(banner.y + banner.height);
     }
-    const controls = (await page.getByRole('group', { name: 'Pokaz zdjęć przedszkola' }).boundingBox())!;
-    const h1 = (await page.getByRole('heading', { level: 1 }).boundingBox())!;
-    expect(h1.y + h1.height).toBeLessThanOrEqual(controls.y);
   });
 }
 
@@ -263,4 +306,18 @@ test('post editor: admin has the a11y toolbar, Quill icons stay visible in high 
   // Ustawienia z części publicznej da się w panelu wyłączyć.
   await contrast.click();
   await expect(page.locator('html')).not.toHaveClass(/a11y-contrast/);
+});
+
+test('post editor fields use at least 16px text (iPhone zooms the page into smaller ones)', async ({ page }) => {
+  await login(page, ADMIN);
+  await page.goto('/admin/wpisy/nowy');
+  await expectRendered(page, 'Nowy wpis');
+  const jpeg = await makeImage(page, 300, 200, 'image/jpeg');
+  await page.locator('input[type=file][accept="image/*"]').setInputFiles({ name: 'a.jpg', mimeType: 'image/jpeg', buffer: jpeg });
+  const alt = page.getByLabel('Opis zdjęcia 1');
+  await expect(alt).toBeVisible({ timeout: 30_000 });
+  const size = (l: Locator) => l.evaluate((e) => parseFloat(getComputedStyle(e).fontSize));
+  expect(await size(alt)).toBeGreaterThanOrEqual(16);
+  expect(await size(page.locator('.ql-editor'))).toBeGreaterThanOrEqual(16);
+  expect(await size(page.locator('.ql-tooltip input[type=text]'))).toBeGreaterThanOrEqual(16);
 });

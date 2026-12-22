@@ -26,6 +26,8 @@ describe('BannerSliderComponent', () => {
   const button = (label: string): HTMLButtonElement =>
     [...el.querySelectorAll('button')].find((b) => b.getAttribute('aria-label') === label)!;
   const host = (): HTMLElement => el.querySelector('app-banner-slider')!;
+  const pointer = (type: string, pointerType: string): boolean =>
+    host().dispatchEvent(Object.assign(new Event(type), { pointerType }));
   function tick(ms: number): void {
     vi.advanceTimersByTime(ms);
     f.detectChanges();
@@ -99,10 +101,10 @@ describe('BannerSliderComponent', () => {
 
   it('hover pauses the show until the pointer leaves', () => {
     create();
-    host().dispatchEvent(new Event('mouseenter'));
+    pointer('pointerenter', 'mouse');
     tick(12000);
     expect(active()).toBe('autumn');
-    host().dispatchEvent(new Event('mouseleave'));
+    pointer('pointerleave', 'mouse');
     tick(6000);
     expect(active()).toBe('winter');
   });
@@ -120,10 +122,28 @@ describe('BannerSliderComponent', () => {
   it('hover leave does not resume a show paused with the button', () => {
     create();
     click('Wstrzymaj pokaz slajdów');
-    host().dispatchEvent(new Event('mouseenter'));
-    host().dispatchEvent(new Event('mouseleave'));
+    pointer('pointerenter', 'mouse');
+    pointer('pointerleave', 'mouse');
     tick(12000);
     expect(active()).toBe('autumn');
+  });
+
+  it('a tap (touch pointer, emulated mouse events) does not count as hover', () => {
+    create();
+    pointer('pointerenter', 'touch');
+    host().dispatchEvent(new Event('mouseenter')); // przeglądarka emuluje mysz po dotknięciu i nie wysyła mouseleave
+    tick(6000);
+    expect(active()).toBe('winter');
+  });
+
+  it('„Wznów pokaz” resumes even when hover or focus still hold the show', () => {
+    create();
+    pointer('pointerenter', 'mouse');
+    button('Wstrzymaj pokaz slajdów').dispatchEvent(new FocusEvent('focusin', { bubbles: true }));
+    click('Wstrzymaj pokaz slajdów');
+    click('Wznów pokaz slajdów');
+    tick(6000);
+    expect(active()).toBe('winter');
   });
 
   it('does not auto-advance with prefers-reduced-motion', () => {

@@ -30,6 +30,7 @@ final class ContentService
     public function create(array $in): array
     {
         $doc = $this->validate($in, null);
+        $doc['version'] = 1;
         $doc['createdAt'] = $doc['updatedAt'] = Dates::now($this->clock);
         $doc['_id'] = $this->items->insert($doc);
         return $doc;
@@ -42,16 +43,43 @@ final class ContentService
     public function update(ObjectId $id, array $in): array
     {
         $old = $this->items->findById($id) ?? throw ApiException::notFound();
+        $version = (int) ($old['version'] ?? 0);
+        // Bez `version` w żądaniu (karta otwarta przed aktualizacją strony) porównujemy tylko z odczytem powyżej.
+        if (Input::int($in, 'version', $version) !== $version) {
+            return $this->isAlreadySaved($old, $in, $id) ? $old : throw ApiException::editConflict();
+        }
         $set = $this->validate($in, $id);
         $set['updatedAt'] = Dates::now($this->clock);
-        $this->items->update($id, $set);
+        // Pliki usuwamy dopiero po udanym zapisie: konflikt nie może skasować cudzych załączników.
+        if (!$this->items->update($id, $set, $version)) {
+            throw ApiException::editConflict();
+        }
         $kept = $this->files($set);
         foreach ($this->files($old) as $path) {
             if (!in_array($path, $kept, true)) {
                 $this->uploads->delete($path);
             }
         }
-        return (array) $this->items->findById($id);
+        // Nie ponowny odczyt: mógłby zwrócić wersję zapisaną tuż po naszej przez kogoś innego.
+        return ['version' => $version + 1] + $set + $old;
+    }
+
+    /**
+     * Ponowione „Zapisz” po zgubionej odpowiedzi (słaby zasięg): w bazie jest już dokładnie to, co w formularzu.
+     *
+     * @param array<string,mixed> $stored
+     * @param array<string,mixed> $in
+     */
+    private function isAlreadySaved(array $stored, array $in, ObjectId $id): bool
+    {
+        try {
+            $submitted = $this->validate($in, $id);
+        } catch (ApiException) {
+            return false; // np. zdjęcie usunięte przez drugą osobę: to też konflikt, a nie błąd formularza
+        }
+        // Porównanie przez JSON: ObjectId według wartości, a teksty dokładnie (== uznałoby tytuły „1” i „01” za równe).
+        $fields = array_map(fn (string $key): mixed => $stored[$key] ?? null, array_keys($submitted));
+        return json_encode($fields) === json_encode(array_values($submitted));
     }
 
     public function delete(ObjectId $id): void

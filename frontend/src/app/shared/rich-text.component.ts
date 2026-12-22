@@ -47,6 +47,8 @@ interface QuillLike {
   `,
   styles: `
     .label { display: block; font-weight: 600; margin-bottom: .25rem; }
+    /* Quill ma 13px: iPhone przybliża stronę po wejściu w pole mniejsze niż 16px. */
+    :host ::ng-deep .ql-container, :host ::ng-deep .ql-snow .ql-tooltip input[type=text] { font-size: max(1rem, 16px); }
     /* Dymek linku Quilla po polsku (teksty Quilla/PrimeNG są w CSS „content”; tylko w tym komponencie). */
     :host ::ng-deep .ql-snow .ql-tooltip::before { content: "Otwórz link:"; }
     :host ::ng-deep .ql-snow .ql-tooltip[data-mode="link"]::before { content: "Wpisz adres:"; }

@@ -1,11 +1,22 @@
 import { inject } from '@angular/core';
-import { CanActivateFn, Router } from '@angular/router';
+import { CanActivateFn, RedirectCommand, Router } from '@angular/router';
+import { apiErrorMessage } from '../api-error';
 import { AuthService } from './auth.service';
+
+/** Powód pokazania logowania zamiast panelu, przekazywany w `info` nawigacji (czyta go LoginPage). */
+export interface LoginInfo { loginError: string }
 
 export const authGuard: CanActivateFn = async () => {
   const auth = inject(AuthService);
   const router = inject(Router);
-  return (await auth.ensureSession()) ? true : router.createUrlTree(['/admin/logowanie']);
+  const login = router.createUrlTree(['/admin/logowanie']);
+  try {
+    return (await auth.ensureSession()) ? true : login;
+  } catch (e) {
+    // Awaria, a nie brak sesji: adres w pasku zostaje, więc odświeżenie strony spróbuje ponownie bez logowania.
+    const info: LoginInfo = { loginError: apiErrorMessage(e) };
+    return new RedirectCommand(login, { skipLocationChange: true, info });
+  }
 };
 
 export const adminGuard: CanActivateFn = () =>

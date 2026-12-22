@@ -20,8 +20,8 @@ const SLIDES = SLIDE_ORDER.map((key) => ({ key, img768: img(key, 768), img1280: 
   selector: 'app-banner-slider',
   host: {
     '[class.is-ready]': 'ready',
-    '(mouseenter)': 'hold("hover", true)',
-    '(mouseleave)': 'hold("hover", false)',
+    '(pointerenter)': 'hover($event, true)',
+    '(pointerleave)': 'hover($event, false)',
     '(focusin)': 'hold("focus", true)',
     '(focusout)': 'hold("focus", false)',
   },
@@ -93,7 +93,9 @@ const SLIDES = SLIDE_ORDER.map((key) => ({ key, img768: img(key, 768), img1280: 
     .overlay { grid-area: 1 / 1; position: relative; display: flex; flex-direction: column; }
     .controls {
       position: absolute; right: 1rem; bottom: 1rem; display: flex; align-items: center; gap: .25rem;
-      padding: .25rem; border-radius: 999px; background: rgba(0, 0, 0, .45);
+      padding: .25rem; border-radius: 1.625rem; background: rgba(0, 0, 0, .45);
+      /* Powiększony tekst na wąskim telefonie: przyciski w dwóch rzędach zamiast pierwszego za krawędzią ekranu. */
+      flex-wrap: wrap; justify-content: center; max-width: calc(100% - 1rem); box-sizing: border-box;
     }
     button { border: 0; cursor: pointer; display: grid; place-items: center; }
     .ctl { width: 2.75rem; height: 2.75rem; border-radius: 50%; background: transparent; color: #fff; font-size: 1rem; }
@@ -153,7 +155,14 @@ export class BannerSliderComponent {
 
   togglePause(): void {
     this._paused.update((p) => !p);
+    // „Wznów” to wyraźna decyzja: fokus na przycisku (Android) ani kursor nad banerem nie mogą jej zablokować.
+    if (!this._paused()) Object.assign(this.holds, { hover: false, focus: false });
     this.schedule();
+  }
+
+  /** Dotyk to nie najechanie: po stuknięciu palec znika, a emulowany kursor „zostawałby” nad banerem. */
+  protected hover(e: PointerEvent, on: boolean): void {
+    if (e.pointerType !== 'touch') this.hold('hover', on);
   }
 
   protected hold(reason: 'hover' | 'focus', on: boolean): void {

@@ -23,6 +23,12 @@ final class ApiException extends \RuntimeException
         return new self(404, 'NOT_FOUND', $message);
     }
 
+    /** Ktoś zapisał zmiany od czasu, gdy formularz je wczytał. */
+    public static function editConflict(): self
+    {
+        return new self(409, 'EDIT_CONFLICT', 'Ktoś w międzyczasie zmienił ten element. Skopiuj swoje zmiany, odśwież stronę i wprowadź je ponownie.');
+    }
+
     public static function forbidden(): self
     {
         return new self(403, 'FORBIDDEN', 'Brak uprawnień.');

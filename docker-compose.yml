@@ -3,6 +3,9 @@ services:
     image: mongo:7
     ports: ["27017:27017"]
     volumes: [mongo-data:/data/db]
+    # Domyślny limit Dockera (1024) jest za mały: MongoDB kończy pracę w trakcie testów („Too many open files”).
+    ulimits:
+      nofile: { soft: 64000, hard: 64000 }
   php:
     build: ./backend/docker
     working_dir: /app/backend

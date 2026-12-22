@@ -1,5 +1,5 @@
-import { isPlatformBrowser } from '@angular/common';
-import { Component, DestroyRef, ElementRef, inject, PLATFORM_ID, signal, viewChild } from '@angular/core';
+import { Component, ElementRef, inject, signal, viewChild } from '@angular/core';
+import { HttpErrorResponse } from '@angular/common/http';
 import { FormsModule } from '@angular/forms';
 import { ConfirmationService, MessageService } from 'primeng/api';
 import { Button } from 'primeng/button';
@@ -13,11 +13,13 @@ import { AdminApi } from '../core/api/admin-api';
 import { apiErrorMessage } from '../core/api-error';
 import { uploadUrl } from '../core/config';
 import { CONTENT_PAGES } from '../core/content-pages';
-import { ContentInput, ContentItem } from '../core/models';
+import { AdminContentItem, ContentInput } from '../core/models';
 import { formatSize } from '../public/content/format-size';
 import { ImageUploaderComponent } from '../shared/images/image-uploader.component';
 import { RichTextComponent } from '../shared/rich-text.component';
+import { protectUnsaved } from './protect-unsaved';
 import { LeaveConfirmable } from './unsaved-changes.guard';
+import { confirmDiscard } from '../shared/confirm-discard';
 import { focusAfterConfirm } from '../shared/focus-after-confirm';
 
 const MAX_PDF_BYTES = 10 * 1024 * 1024;
@@ -68,7 +70,7 @@ const emptyDraft = (page: string, order: number): ContentInput =>
       <p aria-live="polite">Ładowanie…</p>
     }
 
-    <p-dialog [visible]="dialog()" (visibleChange)="onVisibleChange($event)" (onHide)="restoreFocus()" [header]="editId ? 'Edycja elementu' : 'Nowy element'" [modal]="true" [style]="{ width: 'min(60rem, 95vw)' }">
+    <p-dialog #dlg [visible]="dialog()" (visibleChange)="dlg.visible = true; requestClose()" (onHide)="restoreFocus()" [header]="editId ? 'Edycja elementu' : 'Nowy element'" [modal]="true" [style]="{ width: 'min(60rem, 95vw)' }">
       <form (ngSubmit)="save()" class="form">
         <label for="c-title">Tytuł sekcji <span aria-hidden="true">*</span><span class="sr-only">(wymagane)</span></label>
         <input pInputText id="c-title" name="title" [(ngModel)]="draft.title" required maxlength="200" />
@@ -132,7 +134,7 @@ export class ContentAdminPage implements LeaveConfirmable {
   private readonly confirm = inject(ConfirmationService);
   protected readonly pages = [...CONTENT_PAGES];
   protected readonly page = signal<string>(CONTENT_PAGES[0].slug);
-  protected readonly items = signal<ContentItem[] | null>(null);
+  protected readonly items = signal<AdminContentItem[] | null>(null);
   protected readonly error = signal<string | null>(null);
   protected readonly saving = signal(false);
   protected readonly saveError = signal<string | null>(null);
@@ -144,22 +146,17 @@ export class ContentAdminPage implements LeaveConfirmable {
   protected readonly dialog = signal(false);
   protected editId: string | null = null;
   protected draft: ContentInput = emptyDraft(CONTENT_PAGES[0].slug, 1);
+  private editVersion = 0;
+  /** Po konflikcie edycji lista ma starą treść i wersję: wczytujemy ją od nowa przy zamknięciu okna. */
+  private staleList = false;
   private baseline = '';
+  readonly confirmLeave = protectUnsaved(() => this.isDirty());
   private loadSeq = 0;
   private opener: HTMLElement | null = null;
   private readonly heading = viewChild<ElementRef<HTMLElement>>('heading');
 
   constructor() {
     this.load();
-    if (isPlatformBrowser(inject(PLATFORM_ID))) {
-      const onUnload = (e: BeforeUnloadEvent) => {
-        if (!this.isDirty()) return;
-        e.preventDefault();
-        e.returnValue = '';
-      };
-      window.addEventListener('beforeunload', onUnload);
-      inject(DestroyRef).onDestroy(() => window.removeEventListener('beforeunload', onUnload));
-    }
   }
 
   protected selectPage(slug: string): void {
@@ -168,14 +165,17 @@ export class ContentAdminPage implements LeaveConfirmable {
   }
 
   protected openNew(): void {
+    if (this.saving()) return;
     this.rememberOpener();
     this.editId = null;
     this.begin(emptyDraft(this.page(), (this.items()?.length ?? 0) + 1));
   }
 
-  protected openEdit(item: ContentItem): void {
+  protected openEdit(item: AdminContentItem): void {
+    if (this.saving()) return;
     this.rememberOpener();
     this.editId = item.id;
+    this.editVersion = item.version;
     this.begin({ page: item.page, title: item.title, body: item.body, attachments: [...item.attachments], images: item.images.map((i) => ({ ...i })), order: item.order, status: item.status });
   }
 
@@ -190,44 +190,22 @@ export class ContentAdminPage implements LeaveConfirmable {
   }
 
   protected isDirty(): boolean {
-    return this.dialog() && (this.pdfBusy() > 0 || JSON.stringify(this.draft) !== this.baseline);
+    return this.dialog() && (this.pdfBusy() > 0 || this.imgBusy() || JSON.stringify(this.draft) !== this.baseline);
   }
 
-  protected onVisibleChange(visible: boolean): void {
-    if (visible) this.dialog.set(true);
-    else this.requestClose();
-  }
-
-  /** Zamknięcie okna (X, Esc, Anuluj): przy niezapisanych zmianach pyta o zgodę. */
+  /**
+   * Zamknięcie okna (X, Esc, Anuluj): przy niezapisanych zmianach pyta o zgodę, w trakcie zapisu nie działa.
+   * X i Esc: PrimeNG chowa okno, zanim zapyta, dlatego szablon najpierw je przywraca (dlg.visible = true).
+   */
   protected requestClose(): void {
     if (this.saving()) return;
-    if (!this.isDirty()) {
-      this.dialog.set(false);
-      return;
-    }
-    this.confirm.confirm({
-      header: 'Niezapisane zmiany',
-      message: 'Masz niezapisane zmiany. Zamknąć okno bez zapisywania?',
-      acceptLabel: 'Zamknij',
-      rejectLabel: 'Zostań',
-      acceptButtonProps: { severity: 'danger' },
-      accept: () => this.dialog.set(false),
-    });
+    if (this.isDirty()) confirmDiscard(this.confirm, () => this.close());
+    else this.close();
   }
 
-  confirmLeave(): Promise<boolean> {
-    if (!this.isDirty()) return Promise.resolve(true);
-    return new Promise((resolve) =>
-      this.confirm.confirm({
-        header: 'Niezapisane zmiany',
-        message: 'Masz niezapisane zmiany. Opuścić stronę?',
-        acceptLabel: 'Opuść',
-        rejectLabel: 'Zostań',
-        acceptButtonProps: { severity: 'danger' },
-        accept: () => resolve(true),
-        reject: () => resolve(false),
-      }),
-    );
+  private close(): void {
+    this.dialog.set(false);
+    if (this.staleList) this.load();
   }
 
   protected onPdf(e: Event): void {
@@ -274,7 +252,7 @@ export class ContentAdminPage implements LeaveConfirmable {
     };
     this.saving.set(true);
     this.saveError.set(null);
-    (this.editId ? this.api.updateContent(this.editId, input) : this.api.createContent(input)).subscribe({
+    (this.editId ? this.api.updateContent(this.editId, { ...input, version: this.editVersion }) : this.api.createContent(input)).subscribe({
       next: () => {
         this.saving.set(false);
         this.dialog.set(false);
@@ -284,11 +262,12 @@ export class ContentAdminPage implements LeaveConfirmable {
       error: (e) => {
         this.saving.set(false);
         this.saveError.set(apiErrorMessage(e));
+        if (e instanceof HttpErrorResponse && e.status === 409) this.staleList = true;
       },
     });
   }
 
-  protected remove(item: ContentItem): void {
+  protected remove(item: AdminContentItem): void {
     this.rememberOpener();
     this.confirm.confirm({
       header: 'Usunąć element?',
@@ -311,6 +290,7 @@ export class ContentAdminPage implements LeaveConfirmable {
 
   protected load(): void {
     const seq = ++this.loadSeq;
+    this.staleList = false;
     this.error.set(null);
     this.items.set(null);
     this.api.content(this.page()).subscribe({
@@ -322,7 +302,8 @@ export class ContentAdminPage implements LeaveConfirmable {
   protected restoreFocus(): void {
     const el = this.opener;
     this.opener = null;
-    focusAfterConfirm(el);
+    // Lista wczytana od nowa: przycisku, który otworzył okno, już nie ma.
+    focusAfterConfirm(el && !el.isConnected ? this.heading()?.nativeElement : el);
   }
 
   private rememberOpener(): void {

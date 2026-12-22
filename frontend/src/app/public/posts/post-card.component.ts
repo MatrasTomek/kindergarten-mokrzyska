@@ -30,7 +30,7 @@ import { postSection, SECTIONS } from '../../core/sections';
     }
     img { width: 100%; height: 12rem; object-fit: cover; display: block; }
     .body { padding: 1rem 1.125rem 1.25rem; }
-    h2 { font-size: 1.25rem; margin: .5rem 0 .25rem; }
+    h2 { font-size: 1.25rem; margin: .5rem 0 .25rem; overflow-wrap: anywhere; }
     h2 a { color: var(--app-text); }
     time { font-size: .875rem; color: #4b5563; }
   `,

@@ -28,25 +28,25 @@ final class ContentController
     public function adminList(Request $req, Response $res): Response
     {
         $page = Input::oneOf($req->getQueryParams(), 'page', ContentPages::ALL);
-        return Json::write($res, array_map([ContentPresenter::class, 'toArray'], $this->items->byPage($page, false)));
+        return Json::write($res, array_map(fn (array $d) => ContentPresenter::toArray($d, true), $this->items->byPage($page, false)));
     }
 
     /** @param array{id:string} $args */
     public function show(Request $req, Response $res, array $args): Response
     {
         $item = $this->items->findById(Ids::parse($args['id'])) ?? throw ApiException::notFound();
-        return Json::write($res, ContentPresenter::toArray($item));
+        return Json::write($res, ContentPresenter::toArray($item, true));
     }
 
     public function create(Request $req, Response $res): Response
     {
-        return Json::write($res, ContentPresenter::toArray($this->service->create(Input::body($req))), 201);
+        return Json::write($res, ContentPresenter::toArray($this->service->create(Input::body($req)), true), 201);
     }
 
     /** @param array{id:string} $args */
     public function update(Request $req, Response $res, array $args): Response
     {
-        return Json::write($res, ContentPresenter::toArray($this->service->update(Ids::parse($args['id']), Input::body($req))));
+        return Json::write($res, ContentPresenter::toArray($this->service->update(Ids::parse($args['id']), Input::body($req)), true));
     }
 
     /** @param array{id:string} $args */

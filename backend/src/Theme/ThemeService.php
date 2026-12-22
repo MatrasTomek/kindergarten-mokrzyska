@@ -24,14 +24,19 @@ final class ThemeService
     {
         $name = Input::string($in, 'name', 60);
         $doc = [
-            'key' => Slugger::unique('special-' . Slugger::slugify($name), fn (string $k) => $this->themes->keyExists($k)),
             'name' => $name,
             'type' => 'special',
             'seasonStart' => null,
             'palette' => $this->palette($in['palette'] ?? null),
         ];
-        $doc['_id'] = $this->themes->insert($doc);
-        return $doc;
+        return Slugger::insertUnique(
+            'special-' . Slugger::slugify($name),
+            $this->themes->keyExists(...),
+            function (string $key) use ($doc): array {
+                $doc['key'] = $key;
+                return ['_id' => $this->themes->insert($doc)] + $doc;
+            }
+        );
     }
 
     /**

@@ -25,7 +25,7 @@ const stored = {
   id: 'p1', title: 'Bal', slug: 'bal', excerpt: 'Zaj', body: '<p>Zapisana treść</p>',
   images: [{ file: 'f', thumb: 't', w: 1, h: 1, alt: '' }],
   targets: { news: true, groupIds: ['g1'] }, status: 'draft', publishedAt: null,
-  createdBy: '1', updatedBy: '1', createdAt: '2026-10-15T12:00:00+02:00', updatedAt: '2026-10-15T12:00:00+02:00',
+  createdBy: '1', updatedBy: '1', createdAt: '2026-10-15T12:00:00+02:00', updatedAt: '2026-10-15T12:00:00+02:00', version: 4,
 };
 
 describe('buildPostInput', () => {
@@ -41,7 +41,7 @@ describe('buildPostInput', () => {
 });
 
 describe('PostEditorPage', () => {
-  function setup(isAdmin: boolean, id?: string) {
+  function setup(isAdmin: boolean, id?: string, load = true) {
     TestBed.configureTestingModule({
       imports: [PostEditorPage],
       providers: [
@@ -58,7 +58,7 @@ describe('PostEditorPage', () => {
     f.detectChanges();
     const http = TestBed.inject(HttpTestingController);
     http.expectOne('/api/groups').flush([{ id: 'g1', name: 'Pingwinki', slug: 'pingwinki', order: 1, description: '' }]);
-    if (id) http.expectOne(`/api/admin/posts/${id}`).flush(stored);
+    if (id && load) http.expectOne(`/api/admin/posts/${id}`).flush(stored);
     f.detectChanges();
     return { f, http };
   }
@@ -183,9 +183,79 @@ describe('PostEditorPage', () => {
     expect(el.querySelector('#' + hintId)!.textContent).toContain('wymagane');
   });
 
+  it('until the post is loaded shows „Ładowanie…”, no form, and save() sends nothing', () => {
+    const { f, http } = setup(true, 'p1', false);
+    const el = f.nativeElement as HTMLElement;
+    const page = f.componentInstance as unknown as Page;
+    expect(el.textContent).toContain('Ładowanie…');
+    expect(el.querySelector('form')).toBeNull();
+    page.form.controls.title.setValue('Pusty formularz');
+    page.save();
+    http.expectNone((r) => r.method === 'PUT');
+    http.expectOne('/api/admin/posts/p1').flush(stored);
+    f.detectChanges();
+    expect(el.textContent).not.toContain('Ładowanie…');
+    expect((el.querySelector('#title') as HTMLInputElement).value).toBe('Bal');
+  });
+
+  it('after a failed load save() sends nothing', () => {
+    const { f, http } = setup(true, 'p1', false);
+    const page = f.componentInstance as unknown as Page;
+    http.expectOne('/api/admin/posts/p1').flush(null, { status: 500, statusText: 'x' });
+    page.form.controls.title.setValue('Pusty formularz');
+    page.save();
+    http.expectNone((r) => r.method === 'PUT');
+  });
+
+  describe('edit conflict (version)', () => {
+    const put = (http: HttpTestingController) => http.expectOne((r) => r.method === 'PUT' && r.url === '/api/admin/posts/p1');
+    const conflict = { error: { code: 'EDIT_CONFLICT', message: 'Ktoś inny zmienił ten wpis.' } };
+
+    it('sends the loaded version, and the returned one with the next save', () => {
+      const { f, http } = setup(true, 'p1');
+      vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(false);
+      const page = f.componentInstance as unknown as Page;
+      page.save();
+      const first = put(http);
+      expect(first.request.body.version).toBe(4);
+      first.flush({ ...stored, version: 5 });
+      page.save();
+      expect(put(http).request.body.version).toBe(5);
+    });
+
+    it('on 409 keeps the typed text, stays dirty and shows the API message until dismissed', async () => {
+      const { f, http } = setup(true, 'p1');
+      const add = vi.spyOn(TestBed.inject(MessageService), 'add');
+      const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+      const page = f.componentInstance as unknown as Page;
+      page.form.controls.title.setValue('Mój tekst');
+      page.save();
+      put(http).flush(conflict, { status: 409, statusText: 'Conflict' });
+      f.detectChanges();
+      expect(add).toHaveBeenCalledWith(expect.objectContaining({ severity: 'error', summary: 'Ktoś inny zmienił ten wpis.', sticky: true }));
+      expect(navigate).not.toHaveBeenCalled();
+      expect((f.nativeElement.querySelector('#title') as HTMLInputElement).value).toBe('Mój tekst');
+      const confirm = vi.spyOn(TestBed.inject(ConfirmationService), 'confirm').mockImplementation((o) => { o.reject?.(); return TestBed.inject(ConfirmationService); });
+      expect(await page.confirmLeave()).toBe(false);
+      expect(confirm).toHaveBeenCalledTimes(1);
+    });
+
+    it('text typed while the save was in flight still counts as unsaved', async () => {
+      const { f, http } = setup(true, 'p1');
+      vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(false);
+      const page = f.componentInstance as unknown as Page;
+      page.save();
+      page.form.controls.title.setValue('Dopisane w trakcie');
+      put(http).flush({ ...stored, version: 5 });
+      const confirm = vi.spyOn(TestBed.inject(ConfirmationService), 'confirm').mockImplementation((o) => { o.reject?.(); return TestBed.inject(ConfirmationService); });
+      expect(await page.confirmLeave()).toBe(false);
+      expect(confirm).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('unsaved changes', () => {
     function ask(f: { componentInstance: unknown }) {
-      return unsavedChangesGuard(f.componentInstance as PostEditorPage, null as never, null as never, null as never);
+      return TestBed.runInInjectionContext(() => unsavedChangesGuard(f.componentInstance as PostEditorPage, null as never, null as never, null as never));
     }
 
     it('clean form leaves without a prompt', async () => {
@@ -249,6 +319,17 @@ describe('PostEditorPage', () => {
       const confirm = vi.spyOn(TestBed.inject(ConfirmationService), 'confirm').mockImplementation((o) => { o.reject?.(); return TestBed.inject(ConfirmationService); });
       expect(await ask(f)).toBe(false);
       expect(confirm).toHaveBeenCalledTimes(1);
+    });
+
+    it('photos still uploading count as unsaved changes', async () => {
+      const { f } = setup(false);
+      const up = f.debugElement.query(By.directive(UploaderStub)).componentInstance as UploaderStub;
+      up.busyChange.emit(true);
+      const confirm = vi.spyOn(TestBed.inject(ConfirmationService), 'confirm').mockImplementation((o) => { o.reject?.(); return TestBed.inject(ConfirmationService); });
+      expect(await ask(f)).toBe(false);
+      expect(confirm).toHaveBeenCalledTimes(1);
+      up.busyChange.emit(false);
+      expect(await ask(f)).toBe(true);
     });
 
     it('beforeunload is cancelled only when dirty', () => {

@@ -3,12 +3,14 @@ declare(strict_types=1);
 
 namespace App\Auth;
 
+use App\Database;
 use App\Http\ApiException;
 use App\Http\AuthUser;
 use App\Http\Input;
 use App\Support\Clock;
 use App\Support\Dates;
 use MongoDB\BSON\ObjectId;
+use MongoDB\Driver\Exception\BulkWriteException;
 
 final class UserService
 {
@@ -30,7 +32,7 @@ final class UserService
             throw ApiException::validation('Nieprawidłowy adres e-mail.');
         }
         if ($this->users->findByEmail($email) !== null) {
-            throw ApiException::validation('Użytkownik z tym e-mailem już istnieje.');
+            throw $this->emailTaken();
         }
         $doc = [
             'email' => $email,
@@ -41,7 +43,11 @@ final class UserService
             'createdAt' => Dates::now($this->clock),
             'passwordChangedAt' => Dates::now($this->clock),
         ];
-        $doc['_id'] = $this->users->insert($doc);
+        try {
+            $doc['_id'] = $this->users->insert($doc);
+        } catch (BulkWriteException $e) {
+            throw Database::isDuplicateKey($e) ? $this->emailTaken() : $e; // ktoś dodał to konto w tej samej chwili
+        }
         return $doc;
     }
 
@@ -81,6 +87,11 @@ final class UserService
         $this->users->findById($id) ?? throw ApiException::notFound();
         $this->users->delete($id);
         $this->sessions->deleteForUser($id);
+    }
+
+    private function emailTaken(): ApiException
+    {
+        return ApiException::validation('Użytkownik z tym e-mailem już istnieje.');
     }
 
     /** @param array<string,mixed> $in */

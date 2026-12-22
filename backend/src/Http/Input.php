@@ -55,6 +55,16 @@ final class Input
     }
 
     /**
+     * Numer strony z adresu, od 1. Górna granica: przy ogromnej liczbie przesunięcie w bazie przekroczyłoby zakres int.
+     *
+     * @param array<string,mixed> $query
+     */
+    public static function page(array $query): int
+    {
+        return max(1, min(100_000, (int) ($query['page'] ?? 1)));
+    }
+
+    /**
      * @param array<string,mixed> $d
      * @param list<string> $allowed
      */

@@ -10,7 +10,10 @@ import { AdminApi } from '../core/api/admin-api';
 import { apiErrorMessage } from '../core/api-error';
 import { AuthService } from '../core/auth/auth.service';
 import { Role, UserAccount } from '../core/models';
+import { confirmDiscard } from '../shared/confirm-discard';
 import { focusAfterConfirm } from '../shared/focus-after-confirm';
+import { protectUnsaved } from './protect-unsaved';
+import { LeaveConfirmable } from './unsaved-changes.guard';
 
 const ROLES = [
   { value: 'admin' as Role, label: 'Administrator — wszystko' },
@@ -51,7 +54,7 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
       <p aria-live="polite">Ładowanie…</p>
     }
 
-    <p-dialog [(visible)]="dialog" [header]="editId ? 'Edycja użytkownika' : 'Nowy użytkownik'" [modal]="true"
+    <p-dialog #dlg [visible]="dialog()" (visibleChange)="dlg.visible = true; requestClose()" [header]="editId ? 'Edycja użytkownika' : 'Nowy użytkownik'" [modal]="true"
               [style]="{ width: '30rem', maxWidth: '95vw' }" (onHide)="onHide()">
       <form data-test="user-form" (ngSubmit)="save()" class="form">
         @if (!editId) {
@@ -89,7 +92,7 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
           @else if (editId) { Zmiana hasła wyloguje tego użytkownika na innych urządzeniach. }
         </p>
         <div class="actions">
-          <p-button label="Anuluj" severity="secondary" [text]="true" [disabled]="saving()" (onClick)="dialog = false" />
+          <p-button label="Anuluj" severity="secondary" [text]="true" [disabled]="saving()" (onClick)="requestClose()" />
           <p-button type="submit" label="Zapisz" [disabled]="saving() || !valid()" [loading]="saving()" />
         </div>
       </form>
@@ -108,7 +111,7 @@ const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
     .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: .5rem; }
   `,
 })
-export class UsersAdminPage {
+export class UsersAdminPage implements LeaveConfirmable {
   private readonly api = inject(AdminApi);
   private readonly messages = inject(MessageService);
   private readonly confirm = inject(ConfirmationService);
@@ -117,7 +120,9 @@ export class UsersAdminPage {
   protected readonly users = signal<UserAccount[] | null>(null);
   protected readonly error = signal<string | null>(null);
   protected readonly saving = signal(false);
-  protected dialog = false;
+  protected readonly dialog = signal(false);
+  private baseline = '';
+  readonly confirmLeave = protectUnsaved(() => this.isDirty());
   protected editId: string | null = null;
   protected email = '';
   protected name = '';
@@ -177,15 +182,43 @@ export class UsersAdminPage {
   }
 
   protected openNew(): void {
+    if (this.saving()) return;
     this.rememberOpener();
     this.resetForm();
-    Object.assign(this, { editId: null, email: '', name: '', role: 'user', active: true, password: '', dialog: true });
+    Object.assign(this, { editId: null, email: '', name: '', role: 'user', active: true, password: '' });
+    this.show();
   }
 
   protected openEdit(u: UserAccount): void {
+    if (this.saving()) return;
     this.rememberOpener();
     this.resetForm();
-    Object.assign(this, { editId: u.id, email: u.email, name: u.name, role: u.role, active: u.active, password: '', dialog: true });
+    Object.assign(this, { editId: u.id, email: u.email, name: u.name, role: u.role, active: u.active, password: '' });
+    this.show();
+  }
+
+  /**
+   * Zamknięcie okna (X, Esc, Anuluj): przy niezapisanych zmianach pyta o zgodę, w trakcie zapisu nie działa.
+   * X i Esc: PrimeNG chowa okno, zanim zapyta, dlatego szablon najpierw je przywraca (dlg.visible = true).
+   */
+  protected requestClose(): void {
+    if (this.saving()) return;
+    if (this.isDirty()) confirmDiscard(this.confirm, () => this.dialog.set(false));
+    else this.dialog.set(false);
+  }
+
+  private isDirty(): boolean {
+    return this.dialog() && this.snapshot() !== this.baseline;
+  }
+
+  private snapshot(): string {
+    return JSON.stringify([this.email, this.name, this.role, this.active, this.password]);
+  }
+
+  /** Pokazuje okno z wczytanymi polami; od tej chwili każda różnica to niezapisana zmiana. */
+  private show(): void {
+    this.baseline = this.snapshot();
+    this.dialog.set(true);
   }
 
   protected save(): void {
@@ -202,7 +235,7 @@ export class UsersAdminPage {
     req.subscribe({
       next: () => {
         this.saving.set(false);
-        this.dialog = false;
+        this.dialog.set(false);
         this.messages.add({ severity: 'success', summary: 'Zapisano użytkownika' });
         this.load();
       },

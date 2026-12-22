@@ -27,7 +27,7 @@ import { PostCardComponent } from './post-card.component';
     }
   `,
   styles: `
-    .grid { list-style: none; padding: 0; display: grid; gap: 1.25rem; grid-template-columns: repeat(auto-fill, minmax(16rem, 1fr)); outline: none; }
+    .grid { list-style: none; padding: 0; display: grid; gap: 1.25rem; grid-template-columns: repeat(auto-fill, minmax(min(16rem, 100%), 1fr)); outline: none; }
     .grid[aria-busy='true'] { opacity: .6; }
     .error { color: #b91c1c; font-weight: 700; }
     .loading { text-align: center; min-height: 1.6em; margin: .5rem 0 0; }

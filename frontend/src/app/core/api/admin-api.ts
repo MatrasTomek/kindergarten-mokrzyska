@@ -2,8 +2,8 @@ import { HttpClient, HttpParams } from '@angular/common/http';
 import { inject, Injectable } from '@angular/core';
 import { API } from '../config';
 import {
-  AdminPost, Attachment, AuthUser, BackupRunResult, BackupStatus, ContentInput, DecorSettings, ContentItem, Group, GroupInput,
-  Paged, PostInput, Settings, Theme, ThemeInput, UploadedImage, UserAccount, UserInput, UserUpdate,
+  AdminContentItem, AdminPost, Attachment, AuthUser, BackupRunResult, BackupStatus, ContentInput, DecorSettings, Group, GroupInput,
+  Paged, PostInput, Settings, Theme, ThemeInput, UploadedImage, UserAccount, UserInput, UserUpdate, Versioned,
 } from '../models';
 
 const extFor = (b: Blob): string => (b.type === 'image/webp' ? 'webp' : 'jpg');
@@ -18,7 +18,7 @@ export class AdminApi {
   posts(page = 1) { return this.http.get<Paged<AdminPost>>(`${this.base}/posts`, { params: new HttpParams().set('page', page) }); }
   post(id: string) { return this.http.get<AdminPost>(`${this.base}/posts/${id}`); }
   createPost(input: PostInput) { return this.http.post<AdminPost>(`${this.base}/posts`, input); }
-  updatePost(id: string, input: PostInput) { return this.http.put<AdminPost>(`${this.base}/posts/${id}`, input); }
+  updatePost(id: string, input: Versioned<PostInput>) { return this.http.put<AdminPost>(`${this.base}/posts/${id}`, input); }
   deletePost(id: string) { return this.http.delete<void>(`${this.base}/posts/${id}`); }
 
   uploadImage(image: Blob, thumb: Blob, context: 'posts' | 'content') {
@@ -40,9 +40,9 @@ export class AdminApi {
   updateGroup(id: string, input: GroupInput) { return this.http.put<Group>(`${this.base}/groups/${id}`, input); }
   deleteGroup(id: string) { return this.http.delete<void>(`${this.base}/groups/${id}`); }
 
-  content(page: string) { return this.http.get<ContentItem[]>(`${this.base}/content`, { params: new HttpParams().set('page', page) }); }
-  createContent(input: ContentInput) { return this.http.post<ContentItem>(`${this.base}/content`, input); }
-  updateContent(id: string, input: ContentInput) { return this.http.put<ContentItem>(`${this.base}/content/${id}`, input); }
+  content(page: string) { return this.http.get<AdminContentItem[]>(`${this.base}/content`, { params: new HttpParams().set('page', page) }); }
+  createContent(input: ContentInput) { return this.http.post<AdminContentItem>(`${this.base}/content`, input); }
+  updateContent(id: string, input: Versioned<ContentInput>) { return this.http.put<AdminContentItem>(`${this.base}/content/${id}`, input); }
   deleteContent(id: string) { return this.http.delete<void>(`${this.base}/content/${id}`); }
 
   themes() { return this.http.get<Theme[]>(`${this.base}/themes`); }

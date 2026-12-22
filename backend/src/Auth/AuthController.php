@@ -29,6 +29,7 @@ final class AuthController
         private readonly JwtService $jwt,
         private readonly LoginRateLimiter $limiter,
         private readonly Clock $clock,
+        private readonly PasswordVerifier $passwords = new PasswordVerifier(),
     ) {
     }
 
@@ -48,15 +49,15 @@ final class AuthController
         $password = is_string($body['password'] ?? null) ? $body['password'] : '';
         $ip = (string) ($req->getServerParams()['REMOTE_ADDR'] ?? 'unknown');
 
-        if ($this->limiter->tooManyAttempts($ip, $email)) {
+        $attempt = $this->limiter->reserve($ip, $email);
+        if ($attempt === null) {
             throw new ApiException(429, 'TOO_MANY_ATTEMPTS', 'Zbyt wiele nieudanych prób. Spróbuj ponownie za 15 minut.');
         }
         $user = $this->users->findByEmail($email);
-        if ($user === null || !$user['active'] || !password_verify($password, $user['passwordHash'])) {
-            $this->limiter->recordFailure($ip, $email);
+        if (!$this->passwords->matches($user, $password) || $user === null) {
             throw new ApiException(401, 'INVALID_CREDENTIALS', 'Nieprawidłowy e-mail lub hasło.');
         }
-        $this->limiter->clear($email);
+        $this->limiter->succeeded($attempt, $ip, $email);
 
         $id = (string) $user['_id'];
         $now = Dates::now($this->clock);
@@ -64,6 +65,12 @@ final class AuthController
         $this->sessions->deleteExpired($now);
         $jti = JwtService::newJti();
         $sid = $this->sessions->create($user['_id'], $jti, $now, new UTCDateTime($expiresAt * 1000));
+        // Hasło zmienione albo konto wyłączone w trakcie logowania: usunięcie sesji użytkownika mogło nastąpić przed jej założeniem.
+        $current = $this->users->findById($user['_id']);
+        if ($current === null || !$current['active'] || $current['passwordHash'] !== $user['passwordHash']) {
+            $this->sessions->delete($sid);
+            throw ApiException::unauthorized();
+        }
         $res = RefreshCookie::set($res, $this->jwt->issueRefresh($id, (string) $sid, $jti, $expiresAt));
         return Json::write($res, ['accessToken' => $this->jwt->issueAccess($id, $user['role']), 'user' => self::userPayload($user)]);
     }
@@ -89,6 +96,8 @@ final class AuthController
             if ($this->sessions->rotate($sid, $claims['jti'], $newJti, Dates::now($this->clock))) {
                 $expiresAt = intdiv((int) $session['expiresAt']->__toString(), 1000);
                 $res = RefreshCookie::set($res, $this->jwt->issueRefresh($claims['sub'], (string) $sid, $newJti, $expiresAt), $expiresAt - $now);
+            } elseif ($this->sessions->find($sid) === null) {
+                throw ApiException::unauthorized(); // to nie wyścig: sesję właśnie zamknięto (wylogowanie, zmiana hasła)
             }
         } elseif (!$this->withinGrace($claims['jti'], $session, $now)) {
             // Użycie już zrotowanego tokenu: ktoś ma starą kopię ciasteczka (kradzież?) — zamykamy całą sesję.

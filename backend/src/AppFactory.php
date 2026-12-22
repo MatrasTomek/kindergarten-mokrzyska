@@ -22,7 +22,7 @@ final class AppFactory
         $app->addRoutingMiddleware();
         Routes::register($app, $services);
         $errors = $app->addErrorMiddleware(!$config->isProd(), true, false);
-        $errors->setDefaultErrorHandler(new JsonErrorHandler($app->getResponseFactory(), !$config->isProd()));
+        $errors->setDefaultErrorHandler(new JsonErrorHandler($app->getResponseFactory(), !$config->isProd(), $config->mongoUri));
         return $app;
     }
 }

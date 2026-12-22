@@ -1,5 +1,7 @@
 import { TestBed } from '@angular/core/testing';
+import { UnsupportedImageError } from './image-resize';
 import { ImageResizer } from './image-resizer.service';
+import { failureReply } from './resize-reply';
 
 class FakeWorker {
   static last: FakeWorker;
@@ -8,7 +10,8 @@ class FakeWorker {
   onmessageerror: ((e: unknown) => void) | null = null;
   terminated = false;
   constructor() { FakeWorker.last = this; }
-  postMessage() { /* never answers */ }
+  sent: { id: number }[] = [];
+  postMessage(m: { id: number }) { this.sent.push(m); /* never answers */ }
   terminate() { this.terminated = true; }
 }
 
@@ -35,6 +38,19 @@ describe('ImageResizer', () => {
     const a = r.resize(file());
     r.ngOnDestroy();
     await expect(a).rejects.toThrow('Nie udało się przetworzyć zdjęcia');
+  });
+
+  it('an unsupported format reported by the worker is still an UnsupportedImageError (no „Ponów”)', async () => {
+    const r = TestBed.inject(ImageResizer);
+    const heic = r.resize(file());
+    const other = r.resize(file());
+    const [a, b] = FakeWorker.last.sent;
+    // structuredClone = to, co robi postMessage: klasa błędu ginie.
+    FakeWorker.last.onmessage!({ data: structuredClone(failureReply(a.id, new UnsupportedImageError())) });
+    FakeWorker.last.onmessage!({ data: structuredClone(failureReply(b.id, new Error('toBlob'))) });
+    await expect(heic).rejects.toBeInstanceOf(UnsupportedImageError);
+    await expect(other).rejects.toThrow('toBlob');
+    await expect(other).rejects.not.toBeInstanceOf(UnsupportedImageError);
   });
 
   it('falls back to the main thread after a worker failure', async () => {

@@ -2,8 +2,8 @@
 
 Bazowy URL: `/api`. JSON UTF-8. Daty ISO 8601 (`2026-10-15T12:00:00+02:00`).
 Błąd: `{"error":{"code":"VALIDATION","message":"Pole title jest wymagane."}}`
-Kody: 400 VALIDATION, 401 UNAUTHORIZED / INVALID_CREDENTIALS, 403 FORBIDDEN, 404 NOT_FOUND,
-413 FILE_TOO_LARGE, 429 TOO_MANY_ATTEMPTS, 500 INTERNAL.
+Kody: 400 VALIDATION, 401 UNAUTHORIZED / INVALID_CREDENTIALS, 403 FORBIDDEN, 404 NOT_FOUND, 405 METHOD_NOT_ALLOWED,
+409 EDIT_CONFLICT / BACKUP_RUNNING, 413 FILE_TOO_LARGE, 429 TOO_MANY_ATTEMPTS, 500 INTERNAL / BACKUP_FAILED.
 Ścieżki plików (`file`, `thumb`) są względne wobec `/uploads/`, np. `posts/2026/10/<uuid>.webp`.
 
 ## Typy
@@ -21,12 +21,13 @@ interface PostImage { file: string; thumb: string; w: number; h: number; alt: st
 interface Post { id: string; title: string; slug: string; excerpt: string; body: string;
                  images: PostImage[]; targets: { news: boolean; groupIds: string[] };
                  status: 'draft' | 'published'; publishedAt: string | null }
-interface AdminPost extends Post { createdBy: string; updatedBy: string; createdAt: string; updatedAt: string }
+interface AdminPost extends Post { createdBy: string; updatedBy: string; createdAt: string; updatedAt: string; version: number }
 interface Paged<T> { items: T[]; page: number; pages: number; total: number }
 interface Group { id: string; name: string; slug: string; order: number; description: string }
 interface Attachment { file: string; name: string; size: number }
 interface ContentItem { id: string; page: string; title: string; body: string; attachments: Attachment[];
-                        images: PostImage[]; order: number; status: 'draft' | 'published'; updatedAt: string }
+                        images: PostImage[]; order: number; status: 'draft' | 'published'; updatedAt: string;
+                        version?: number /* tylko w panelu */ }
 interface UserAccount { id: string; email: string; name: string; role: Role; active: boolean; createdAt: string }
 interface UploadedImage { file: string; thumb: string; w: number; h: number }
 ```
@@ -50,6 +51,9 @@ interface UploadedImage { file: string; thumb: string; w: number; h: number }
 | POST | `/api/auth/login` | `{email, password}` | `LoginResponse` + cookie `refresh_token` |
 | POST | `/api/auth/refresh` | — (cookie) | `LoginResponse` + nowe cookie `refresh_token` (rotacja) |
 | POST | `/api/auth/logout` | — (cookie) | 204, unieważnia sesję i czyści cookie |
+
+Limity nieudanych logowań w 15 minut (429): 5 na parę e-mail + IP, 60 na IP, 50 na e-mail łącznie ze wszystkich adresów.
+Próba liczy się od chwili wysłania; udane logowanie ją wycofuje i zeruje licznik pary.
 
 Sesje (kolekcja `sessions`, jedna na logowanie): cookie wygasa 14 dni po logowaniu (rotacja tego nie przedłuża).
 Każde odświeżenie wydaje nowy token; poprzedni jest przyjmowany jeszcze przez 30 s (równoległe odświeżenia z kilku kart),
@@ -77,6 +81,9 @@ unieważniają wszystkie sesje użytkownika. Trasy panelu przy każdym żądaniu
 | GET/POST | `/api/admin/themes` | admin | `{name, palette}` → `Theme[]` / 201 `Theme` (zawsze `type: special`) |
 | PUT/DELETE | `/api/admin/themes/{id}` | admin | `{name, palette, seasonStart?}` → `Theme` / 204 (400 dla sezonowych) |
 | GET/PUT | `/api/admin/settings` | admin | `Settings` → `Settings` |
+| GET/PUT | `/api/admin/decor` | admin | `{decorKey: string \| null}` → to samo (motyw świąteczny) |
+| GET | `/api/admin/backup` | admin | → `{lastBackupAt, archive: {name, sizeBytes} \| null, nextDueAt}` |
+| POST | `/api/admin/backup` | admin | — → `{status:"done", archive, files, mailSent}`; 409 gdy kopia już trwa |
 | GET/POST | `/api/admin/users` | admin | `{email, name, role, password}` → `UserAccount[]` / 201 `UserAccount` |
 | PUT/DELETE | `/api/admin/users/{id}` | admin | `{name, role, active, password?}` → `UserAccount` / 204 |
 
@@ -86,3 +93,14 @@ interface PostInput { title: string; excerpt: string; body: string; images: (Upl
 interface ContentInput { page: string; title: string; body: string; attachments: Attachment[];
                          images: PostImage[]; order: number; status: 'draft' | 'published' }
 ```
+
+`PUT` wpisu i treści przyjmuje dodatkowo `version: number` — wersję wczytaną do formularza. Jeśli ktoś zapisał zmiany
+w międzyczasie, odpowiedzią jest 409 `EDIT_CONFLICT`, a wpis i pliki zostają bez zmian (ponowiony identyczny zapis zwraca 200). Każdy zapis zwiększa wersję o 1;
+elementy sprzed wprowadzenia wersji mają 0. Bez `version` zapis przechodzi (karty otwarte przed aktualizacją strony).
+
+## Poza `/api` (na serwerze kieruje tu `/.htaccess`)
+
+| Metoda | Ścieżka | Odpowiedź |
+|---|---|---|
+| GET | `/sitemap.xml` | mapa strony |
+| GET | `/wpis/{slug}`, `/grupy/{slug}` | powłoka aplikacji z meta tagami; 404 z `noindex`, gdy nie istnieje |

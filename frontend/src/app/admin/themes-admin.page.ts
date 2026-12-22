@@ -15,7 +15,10 @@ import { paletteWarnings } from '../theme/contrast';
 import { DECOR_THEMES, decorTheme } from '../theme/decor-catalog';
 import { DEFAULT_THEMES, SHADES } from '../theme/default-themes';
 import { ThemeService } from '../theme/theme.service';
+import { confirmDiscard } from '../shared/confirm-discard';
 import { focusAfterConfirm } from '../shared/focus-after-confirm';
+import { protectUnsaved } from './protect-unsaved';
+import { LeaveConfirmable } from './unsaved-changes.guard';
 
 type PaletteKey = (typeof SHADES)[number] | 'accent' | 'text';
 
@@ -86,7 +89,7 @@ const HEX = /^#[0-9a-f]{6}$/i;
       <p aria-live="polite">Ładowanie…</p>
     }
 
-    <p-dialog [(visible)]="dialog" [header]="editing?.id ? 'Edycja motywu' : 'Nowy motyw'" [modal]="true"
+    <p-dialog #dlg [visible]="dialog()" (visibleChange)="dlg.visible = true; requestClose()" [header]="editing?.id ? 'Edycja motywu' : 'Nowy motyw'" [modal]="true"
               [style]="{ width: 'min(40rem, 95vw)' }" (onHide)="onDialogHide()">
       <form (ngSubmit)="saveTheme()" class="form" data-test="theme-form">
         <label for="t-name">Nazwa <span aria-hidden="true">*</span><span class="sr-only">(wymagane)</span></label>
@@ -103,14 +106,16 @@ const HEX = /^#[0-9a-f]{6}$/i;
               <input type="color" [name]="'c' + k" [attr.aria-label]="colorLabel(k) + ' – próbnik'"
                      [ngModel]="draftPalette()[k]" (ngModelChange)="setColor(k, $event)" />
               <input pInputText class="hex" [name]="'h' + k" [attr.aria-label]="colorLabel(k) + ' – kod #rrggbb'" maxlength="7"
-                     [ngModel]="draftPalette()[k]" (ngModelChange)="setColor(k, $event)" />
+                     [attr.aria-invalid]="k in badHex() ? 'true' : null" [attr.aria-describedby]="k in badHex() ? 't-hex-err-' + k : null"
+                     [ngModel]="badHex()[k] ?? draftPalette()[k]" (ngModelChange)="setColor(k, $event)" />
+              @if (k in badHex()) { <small class="hex-error" [id]="'t-hex-err-' + k" role="alert">Podaj kolor w formacie #rrggbb, np. #b91c1c.</small> }
             </div>
           }
         </div>
         @for (w of warnings(); track w) { <p-message severity="warn" role="alert">{{ w }}</p-message> }
         <div class="row">
           <p-button type="button" label="Podgląd na stronie" severity="secondary" (onClick)="preview()" />
-          <p-button type="submit" label="Zapisz" [disabled]="saving() || !draftName.trim() || !!startError()" [loading]="saving()" />
+          <p-button type="submit" label="Zapisz" [disabled]="saving() || !draftName.trim() || !!startError() || hasBadHex()" [loading]="saving()" />
         </div>
       </form>
     </p-dialog>
@@ -132,11 +137,12 @@ const HEX = /^#[0-9a-f]{6}$/i;
     .colors { display: grid; grid-template-columns: repeat(auto-fill, minmax(11rem, 1fr)); gap: .5rem; }
     .color { display: grid; grid-template-columns: 1fr auto; gap: .25rem .5rem; align-items: center; }
     .color .name { grid-column: 1 / -1; font-weight: 700; }
+    .hex-error { grid-column: 1 / -1; color: #b00020; }
     .color .hex { width: 100%; min-width: 0; }
     input[type='color'] { width: 2.75rem; height: 2.5rem; padding: 0; }
   `,
 })
-export class ThemesAdminPage {
+export class ThemesAdminPage implements LeaveConfirmable {
   private readonly api = inject(AdminApi);
   private readonly messages = inject(MessageService);
   private readonly confirm = inject(ConfirmationService);
@@ -152,11 +158,16 @@ export class ThemesAdminPage {
   protected readonly decorKey = signal<DecorKey | null>(null);
   protected readonly decorPreview = computed(() => decorTheme(this.decorKey()));
   protected readonly decorSaving = signal(false);
-  protected dialog = false;
+  protected readonly dialog = signal(false);
+  private baseline = '';
+  readonly confirmLeave = protectUnsaved(() => this.isDirty());
   protected editing: Theme | null = null;
   protected draftName = '';
   protected draftStart = '';
   protected readonly draftPalette = signal<Palette>(DEFAULT_THEMES[0].palette);
+  /** Niepoprawne kody wpisane ręcznie (paleta trzyma ostatni poprawny kolor); niepuste = zapis zablokowany. */
+  protected readonly badHex = signal<Partial<Record<PaletteKey, string>>>({});
+  protected readonly hasBadHex = computed(() => Object.keys(this.badHex()).length > 0);
   protected readonly warnings = computed(() => paletteWarnings(this.draftPalette()));
   private readonly heading = viewChild<ElementRef<HTMLElement>>('heading');
   private opener: HTMLElement | null = null;
@@ -202,7 +213,11 @@ export class ThemesAdminPage {
   }
 
   protected setColor(k: PaletteKey, value: string): void {
-    if (!HEX.test(value)) return;
+    if (!HEX.test(value)) {
+      this.badHex.update((bad) => ({ ...bad, [k]: value }));
+      return;
+    }
+    this.badHex.update(({ [k]: _, ...rest }) => rest);
     this.draftPalette.update((p) => ({ ...p, [k]: value.toLowerCase() }));
   }
 
@@ -243,21 +258,49 @@ export class ThemesAdminPage {
   }
 
   protected openNew(): void {
+    if (this.saving()) return;
     this.rememberOpener();
     this.editing = null;
     this.draftName = '';
     this.draftStart = '';
     this.draftPalette.set({ ...DEFAULT_THEMES[3].palette });
-    this.dialog = true;
+    this.badHex.set({});
+    this.show();
   }
 
   protected openEdit(t: Theme): void {
+    if (this.saving()) return;
     this.rememberOpener();
     this.editing = t;
     this.draftName = t.name;
     this.draftStart = t.seasonStart ?? '';
     this.draftPalette.set({ ...t.palette });
-    this.dialog = true;
+    this.badHex.set({});
+    this.show();
+  }
+
+  /**
+   * Zamknięcie okna (X, Esc, Anuluj): przy niezapisanych zmianach pyta o zgodę, w trakcie zapisu nie działa.
+   * X i Esc: PrimeNG chowa okno, zanim zapyta, dlatego szablon najpierw je przywraca (dlg.visible = true).
+   */
+  protected requestClose(): void {
+    if (this.saving()) return;
+    if (this.isDirty()) confirmDiscard(this.confirm, () => this.dialog.set(false));
+    else this.dialog.set(false);
+  }
+
+  private isDirty(): boolean {
+    return this.dialog() && this.snapshot() !== this.baseline;
+  }
+
+  private snapshot(): string {
+    return JSON.stringify([this.draftName, this.draftStart, this.draftPalette(), this.badHex()]);
+  }
+
+  /** Pokazuje okno z wczytanymi polami; od tej chwili każda różnica to niezapisana zmiana. */
+  private show(): void {
+    this.baseline = this.snapshot();
+    this.dialog.set(true);
   }
 
   protected preview(): void {
@@ -273,16 +316,18 @@ export class ThemesAdminPage {
 
   protected saveTheme(): void {
     const name = this.draftName.trim();
-    if (this.saving() || !name || this.startError()) return;
+    if (this.saving() || !name || this.startError() || this.hasBadHex()) return;
     this.saving.set(true);
     const input: ThemeInput = { name, palette: this.draftPalette(), ...(this.editing?.type === 'season' ? { seasonStart: this.draftStart } : {}) };
     const req = this.editing?.id ? this.api.updateTheme(this.editing.id, input) : this.api.createTheme(input);
     req.subscribe({
       next: () => {
         this.saving.set(false);
-        this.dialog = false;
+        this.dialog.set(false);
         this.messages.add({ severity: 'success', summary: 'Zapisano motyw' });
-        this.restorePreview();
+        // Także bez podglądu: zapisany motyw może być tym aktywnym.
+        this.previewing = false;
+        void this.themeService.load();
         this.load();
       },
       error: (e) => {

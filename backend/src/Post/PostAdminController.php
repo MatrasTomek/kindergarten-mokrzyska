@@ -21,7 +21,7 @@ final class PostAdminController
 
     public function list(Request $req, Response $res): Response
     {
-        $page = max(1, (int) ($req->getQueryParams()['page'] ?? 1));
+        $page = Input::page($req->getQueryParams());
         $result = $this->posts->paginate([], ['updatedAt' => -1], $page, self::PER_PAGE);
         return Json::write($res, PostPresenter::paged($result, $page, self::PER_PAGE, true));
     }

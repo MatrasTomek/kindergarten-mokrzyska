@@ -16,7 +16,7 @@ export interface Post {
   id: string; title: string; slug: string; excerpt: string; body: string; images: PostImage[];
   targets: { news: boolean; groupIds: string[] }; status: Status; publishedAt: string | null;
 }
-export interface AdminPost extends Post { createdBy: string; updatedBy: string; createdAt: string; updatedAt: string }
+export interface AdminPost extends Post { createdBy: string; updatedBy: string; createdAt: string; updatedAt: string; version: number }
 export interface Paged<T> { items: T[]; page: number; pages: number; total: number }
 export interface Group { id: string; name: string; slug: string; order: number; description: string }
 export interface Attachment { file: string; name: string; size: number }
@@ -24,6 +24,7 @@ export interface ContentItem {
   id: string; page: string; title: string; body: string; attachments: Attachment[]; images: PostImage[];
   order: number; status: Status; updatedAt: string;
 }
+export interface AdminContentItem extends ContentItem { version: number }
 /** Kopia zapasowa (GET/POST /api/admin/backup). Daty w ISO 8601; archiwum tylko z nazwą — bez ścieżki na serwerze. */
 export interface BackupArchive { name: string; sizeBytes: number }
 export interface BackupStatus { lastBackupAt: string | null; archive: BackupArchive | null; nextDueAt: string | null }
@@ -32,6 +33,8 @@ export interface UserAccount { id: string; email: string; name: string; role: Ro
 
 export interface PostInput { title: string; excerpt: string; body: string; images: PostImage[]; targets: { news: boolean; groupIds: string[] }; status: Status }
 export interface ContentInput { page: string; title: string; body: string; attachments: Attachment[]; images: PostImage[]; order: number; status: Status }
+/** PUT wysyła wersję wczytaną do formularza; gdy ktoś zmienił element w międzyczasie, API odpowiada 409 EDIT_CONFLICT. */
+export type Versioned<T> = T & { version: number };
 export interface GroupInput { name: string; order: number; description: string }
 export interface ThemeInput { name: string; palette: Palette; seasonStart?: string }
 export interface UserInput { email: string; name: string; role: Role; password: string }
