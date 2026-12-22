@@ -13,6 +13,7 @@ import { AdminApi } from '../core/api/admin-api';
 import { apiErrorMessage } from '../core/api-error';
 import { uploadUrl } from '../core/config';
 import { CONTENT_PAGES } from '../core/content-pages';
+import { newId } from '../core/new-id';
 import { AdminContentItem, ContentInput } from '../core/models';
 import { formatSize } from '../public/content/format-size';
 import { ImageUploaderComponent } from '../shared/images/image-uploader.component';
@@ -147,7 +148,9 @@ export class ContentAdminPage implements LeaveConfirmable {
   protected editId: string | null = null;
   protected draft: ContentInput = emptyDraft(CONTENT_PAGES[0].slug, 1);
   private editVersion = 0;
-  /** Po konflikcie edycji lista ma starą treść i wersję: wczytujemy ją od nowa przy zamknięciu okna. */
+  private newId = '';
+  private attempt = 0;
+  /** Po konflikcie edycji albo zapisie bez odpowiedzi lista może być nieaktualna: wczytujemy ją od nowa przy zamknięciu okna. */
   private staleList = false;
   private baseline = '';
   readonly confirmLeave = protectUnsaved(() => this.isDirty());
@@ -168,6 +171,8 @@ export class ContentAdminPage implements LeaveConfirmable {
     if (this.saving()) return;
     this.rememberOpener();
     this.editId = null;
+    this.newId = newId();
+    this.attempt = 0;
     this.begin(emptyDraft(this.page(), (this.items()?.length ?? 0) + 1));
   }
 
@@ -252,7 +257,7 @@ export class ContentAdminPage implements LeaveConfirmable {
     };
     this.saving.set(true);
     this.saveError.set(null);
-    (this.editId ? this.api.updateContent(this.editId, { ...input, version: this.editVersion }) : this.api.createContent(input)).subscribe({
+    (this.editId ? this.api.updateContent(this.editId, { ...input, version: this.editVersion }) : this.api.createContent({ id: this.newId, attempt: ++this.attempt, ...input })).subscribe({
       next: () => {
         this.saving.set(false);
         this.dialog.set(false);
@@ -262,7 +267,7 @@ export class ContentAdminPage implements LeaveConfirmable {
       error: (e) => {
         this.saving.set(false);
         this.saveError.set(apiErrorMessage(e));
-        if (e instanceof HttpErrorResponse && e.status === 409) this.staleList = true;
+        if (e instanceof HttpErrorResponse && (e.status === 409 || e.status === 0 || e.status >= 500)) this.staleList = true;
       },
     });
   }

@@ -13,6 +13,7 @@ import { AdminApi } from '../core/api/admin-api';
 import { PublicApi } from '../core/api/public-api';
 import { apiErrorMessage } from '../core/api-error';
 import { AuthService } from '../core/auth/auth.service';
+import { newId } from '../core/new-id';
 import { Group, PostImage, PostInput, Status } from '../core/models';
 import { ImageUploaderComponent } from '../shared/images/image-uploader.component';
 import { RichTextComponent } from '../shared/rich-text.component';
@@ -136,6 +137,8 @@ export class PostEditorPage implements LeaveConfirmable {
   protected readonly ready = computed(() => this.loadedId() === this.id());
   /** Wpis na serwerze: wczytany albo właśnie utworzony. Jest = kolejny zapis to PUT, a nie drugi taki sam wpis. */
   protected readonly existing = signal<{ id: string; version: number } | null>(null);
+  private readonly newId = newId();
+  private attempt = 0;
   private baseline = '';
   readonly confirmLeave = protectUnsaved(() => this.isDirty());
 
@@ -177,7 +180,7 @@ export class PostEditorPage implements LeaveConfirmable {
     const existing = this.existing();
     const sent = this.snapshot();
     this.saving.set(true);
-    (existing ? this.api.updatePost(existing.id, { ...input, version: existing.version }) : this.api.createPost(input)).subscribe({
+    (existing ? this.api.updatePost(existing.id, { ...input, version: existing.version }) : this.api.createPost({ id: this.newId, attempt: ++this.attempt, ...input })).subscribe({
       next: (saved) => {
         // Zmiany z czasu zapisywania są nadal niezapisane: strażnik zapyta, a po „Zostań” można zapisać ponownie.
         this.existing.set({ id: saved.id, version: saved.version });

@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace App\Http;
 
+use MongoDB\BSON\ObjectId;
 use Psr\Http\Message\ServerRequestInterface;
 
 final class Input
@@ -52,6 +53,23 @@ final class Input
             throw ApiException::validation("Pole $key musi być liczbą całkowitą.");
         }
         return $v;
+    }
+
+    /**
+     * Identyfikator nadany przez formularz nowego elementu; brak = null (karta otwarta przed aktualizacją strony).
+     *
+     * @param array<string,mixed> $d
+     */
+    public static function newId(array $d): ?ObjectId
+    {
+        $v = $d['id'] ?? null;
+        if ($v === null) {
+            return null;
+        }
+        if (!is_string($v) || !preg_match('/^[0-9a-f]{24}\z/', $v)) {
+            throw ApiException::validation('Nieprawidłowy identyfikator.');
+        }
+        return new ObjectId($v);
     }
 
     /**

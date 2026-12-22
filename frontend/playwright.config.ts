@@ -8,14 +8,15 @@ export default defineConfig({
   retries: 0,
   forbidOnly: true,
   reporter: 'list',
-  use: { baseURL: 'http://localhost:4300', locale: 'pl-PL' },
+  use: { baseURL: 'http://localhost:4310', locale: 'pl-PL' },
   webServer: [
     // Nigdy nie używamy cudzego backendu na :8081 (mógłby działać z backend/.env → Atlas): zajęty port = błąd.
     { command: 'npm run e2e:backend', url: 'http://localhost:8081/api/health', reuseExistingServer: false, timeout: 120_000 },
+    // Własny port i nigdy cudzy serwer: na :4300 bywa podgląd innego projektu i testy sprawdzałyby nie tę aplikację.
     {
-      command: 'node node_modules/@angular/cli/bin/ng.js serve --port 4300 --proxy-config proxy.e2e.json',
-      url: 'http://localhost:4300',
-      reuseExistingServer: true,
+      command: 'node node_modules/@angular/cli/bin/ng.js serve --port 4310 --proxy-config proxy.e2e.json',
+      url: 'http://localhost:4310',
+      reuseExistingServer: false,
       timeout: 180_000,
       env: { CI: '1', NG_CLI_ANALYTICS: 'false' },
     },

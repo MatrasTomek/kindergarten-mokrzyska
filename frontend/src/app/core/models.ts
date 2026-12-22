@@ -33,6 +33,8 @@ export interface UserAccount { id: string; email: string; name: string; role: Ro
 
 export interface PostInput { title: string; excerpt: string; body: string; images: PostImage[]; targets: { news: boolean; groupIds: string[] }; status: Status }
 export interface ContentInput { page: string; title: string; body: string; attachments: Attachment[]; images: PostImage[]; order: number; status: Status }
+/** POST wysyła `id` nadane przez formularz (newId), wspólne dla ponowionych zapisów, i numer próby: serwer odrzuca spóźnione. */
+export type NewItem<T> = T & { id: string; attempt: number };
 /** PUT wysyła wersję wczytaną do formularza; gdy ktoś zmienił element w międzyczasie, API odpowiada 409 EDIT_CONFLICT. */
 export type Versioned<T> = T & { version: number };
 export interface GroupInput { name: string; order: number; description: string }

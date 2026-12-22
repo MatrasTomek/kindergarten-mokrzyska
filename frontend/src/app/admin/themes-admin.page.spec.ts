@@ -317,6 +317,106 @@ describe('ThemesAdminPage', () => {
       expect(reloadBlocked()).toBe(true);
     });
 
+    describe('unsaved choice on the page itself', () => {
+      type WithLeave = { confirmLeave: () => Promise<boolean>; dialog: () => boolean };
+      const leave = (page: Page) => (page as unknown as WithLeave).confirmLeave();
+      const rejecting = () => {
+        const service = TestBed.inject(ConfirmationService);
+        return vi.spyOn(service, 'confirm').mockImplementation((c) => { c.reject?.(); return service; });
+      };
+      const put = (http: HttpTestingController, url: string) => http.expectOne((r) => r.method === 'PUT' && r.url === url);
+
+      it('asks before leaving after changing the active theme, until it is saved', async () => {
+        const { http, page } = loaded();
+        rejecting();
+        expect(await leave(page)).toBe(true);
+        page.settings.themeMode = 'manual';
+        page.settings.manualThemeId = 't9';
+        expect(await leave(page)).toBe(false);
+        page.saveSettings();
+        put(http, '/api/admin/settings').flush({ themeMode: 'manual', manualThemeId: 't9' });
+        expect(await leave(page)).toBe(true);
+      });
+
+      it('asks before leaving after changing the decorations, until they are saved', async () => {
+        const { http, page } = loaded();
+        rejecting();
+        page.decorKey.set('easter');
+        expect(await leave(page)).toBe(false);
+        page.saveDecor();
+        put(http, '/api/admin/decor').flush({ decorKey: 'easter' });
+        expect(await leave(page)).toBe(true);
+      });
+
+      it('a theme picked but switched back to automatic is not a change', async () => {
+        const { page } = loaded();
+        page.settings.manualThemeId = 't9';
+        expect(await leave(page)).toBe(true);
+      });
+
+      it('a choice changed while the previous one is being saved stays and is still unsaved', async () => {
+        const { http, page } = loaded();
+        rejecting();
+        page.settings = { themeMode: 'manual', manualThemeId: 't9' };
+        page.saveSettings();
+        page.settings = { themeMode: 'manual', manualThemeId: 's1' };
+        put(http, '/api/admin/settings').flush({ themeMode: 'manual', manualThemeId: 't9' });
+        expect(page.settings.manualThemeId).toBe('s1');
+        page.decorKey.set('easter');
+        page.saveDecor();
+        page.decorKey.set('christmas');
+        put(http, '/api/admin/decor').flush({ decorKey: 'easter' });
+        expect(page.decorKey()).toBe('christmas');
+        expect(await leave(page)).toBe(false);
+      });
+
+      it('saving a theme in the dialog keeps the choice and does not ask about it when closing the dialog', async () => {
+        const { f, http, page } = loaded();
+        const confirm = rejecting();
+        page.settings = { themeMode: 'manual', manualThemeId: 't9' };
+        page.decorKey.set('easter');
+        page.openEdit(special);
+        f.detectChanges();
+        pressX(f);
+        expect(confirm).not.toHaveBeenCalled();
+        page.openEdit(special);
+        page.saveTheme();
+        put(http, '/api/admin/themes/t9').flush(special);
+        flushInitial(http);
+        expect(page.settings).toEqual({ themeMode: 'manual', manualThemeId: 't9' });
+        expect(page.decorKey()).toBe('easter');
+        expect(await leave(page)).toBe(false);
+      });
+
+      it('a list requested before the choice was saved does not bring the old choice back', () => {
+        const { http, page } = loaded();
+        page.load();
+        const old = ['themes', 'settings', 'decor'].map((p) => http.expectOne(`/api/admin/${p}`));
+        page.settings = { themeMode: 'manual', manualThemeId: 't9' };
+        page.saveSettings();
+        put(http, '/api/admin/settings').flush({ themeMode: 'manual', manualThemeId: 't9' });
+        old[0].flush(all());
+        old[1].flush({ themeMode: 'auto', manualThemeId: null });
+        old[2].flush({ decorKey: null });
+        expect(page.settings).toEqual({ themeMode: 'manual', manualThemeId: 't9' });
+        http.expectOne('/api/admin/themes').flush(all());
+        http.expectOne('/api/admin/settings').flush({ themeMode: 'manual', manualThemeId: 't9' });
+        http.expectOne('/api/admin/decor').flush({ decorKey: null });
+        expect(page.settings).toEqual({ themeMode: 'manual', manualThemeId: 't9' });
+      });
+
+      it('an unsaved choice of a theme that was then deleted is dropped', async () => {
+        const { http, page } = loaded();
+        page.settings = { themeMode: 'manual', manualThemeId: 't9' };
+        page.load();
+        http.expectOne('/api/admin/themes').flush(all().filter((t) => t.id !== 't9'));
+        http.expectOne('/api/admin/settings').flush({ themeMode: 'auto', manualThemeId: null });
+        http.expectOne('/api/admin/decor').flush({ decorKey: null });
+        expect(page.settings).toEqual({ themeMode: 'auto', manualThemeId: null });
+        expect(await leave(page)).toBe(true);
+      });
+    });
+
     it('unsaved edits: asks, stays open until „Zamknij” is chosen', () => {
       const { f, page } = loaded();
       const confirm = vi.spyOn(TestBed.inject(ConfirmationService), 'confirm');

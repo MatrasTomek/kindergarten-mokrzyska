@@ -3,6 +3,7 @@ declare(strict_types=1);
 
 namespace App\Post;
 
+use App\Database;
 use App\Group\GroupRepository;
 use App\Http\ApiException;
 use App\Http\AuthUser;
@@ -13,6 +14,7 @@ use App\Support\HtmlSanitizer;
 use App\Support\Slugger;
 use App\Upload\UploadService;
 use MongoDB\BSON\ObjectId;
+use MongoDB\Driver\Exception\BulkWriteException;
 
 final class PostService
 {
@@ -28,12 +30,20 @@ final class PostService
     }
 
     /**
+     * Formularz nadaje nowemu elementowi `id` i ponawia zapis z tym samym `id` oraz kolejnym numerem próby: jeśli
+     * poprzedni się udał, a telefon tylko zgubił odpowiedź, element zostaje poprawiony zamiast powstać drugi raz.
+     *
      * @param array<string,mixed> $in
      * @return array<string,mixed>
      */
     public function create(array $in, AuthUser $user): array
     {
-        $doc = $this->validate($in, null);
+        $id = Input::newId($in) ?? new ObjectId();
+        $attempt = Input::int($in, 'attempt', 1);
+        if ($stored = $this->posts->findById($id)) {
+            return $this->repeatedCreate($stored, $in, $attempt, $user);
+        }
+        $doc = ['_id' => $id] + $this->validate($in, $id);
         $now = Dates::now($this->clock);
         $doc += [
             'publishedAt' => $doc['status'] === 'published' ? $now : null,
@@ -42,22 +52,47 @@ final class PostService
             'createdAt' => $now,
             'updatedAt' => $now,
             'version' => 1,
+            'createAttempt' => $attempt,
         ];
-        return Slugger::insertUnique(
-            Slugger::slugify($doc['title']),
-            $this->posts->slugExists(...),
-            function (string $slug) use ($doc): array {
-                $doc['slug'] = $slug;
-                return ['_id' => $this->posts->insert($doc)] + $doc;
-            }
-        );
+        try {
+            return Slugger::insertUnique(
+                Slugger::slugify($doc['title']),
+                $this->posts->slugExists(...),
+                function (string $slug) use ($doc): array {
+                    $doc['slug'] = $slug;
+                    $this->posts->insert($doc);
+                    return $doc;
+                }
+            );
+        } catch (BulkWriteException $e) {
+            // Inna próba skończyła się w trakcie tej (albo pięć razy zajęty slug: wtedy elementu nie ma).
+            $stored = Database::isDuplicateKey($e) ? $this->posts->findById($id) : null;
+            return $this->repeatedCreate($stored ?? throw $e, $in, $attempt, $user);
+        }
+    }
+
+    /**
+     * Element z tym `id` już jest. Nowsza próba tego samego formularza go poprawia. Spóźniona nie może cofnąć nowszego
+     * tekstu ani skasować zdjęć, a po zwykłej edycji (createAttempt = null) to już cudza zmiana.
+     *
+     * @param array<string,mixed> $stored
+     * @param array<string,mixed> $in
+     * @return array<string,mixed>
+     */
+    private function repeatedCreate(array $stored, array $in, int $attempt, AuthUser $user): array
+    {
+        if (($stored['createAttempt'] ?? PHP_INT_MAX) < $attempt) {
+            return $this->update($stored['_id'], ['version' => $stored['version']] + $in, $user, $attempt);
+        }
+        return $this->isAlreadySaved($stored, $in, $stored['_id']) ? $stored : throw ApiException::editConflict();
     }
 
     /**
      * @param array<string,mixed> $in
+     * @param int|null $attempt numer próby, gdy to ponowiony zapis nowego elementu; null = zwykła edycja
      * @return array<string,mixed>
      */
-    public function update(ObjectId $id, array $in, AuthUser $user): array
+    public function update(ObjectId $id, array $in, AuthUser $user, ?int $attempt = null): array
     {
         $old = $this->posts->findById($id) ?? throw ApiException::notFound();
         $version = (int) ($old['version'] ?? 0);
@@ -69,6 +104,7 @@ final class PostService
         $now = Dates::now($this->clock);
         $set['updatedBy'] = new ObjectId($user->id);
         $set['updatedAt'] = $now;
+        $set['createAttempt'] = $attempt;
         if ($set['status'] === 'published' && ($old['publishedAt'] ?? null) === null) {
             $set['publishedAt'] = $now;
         }

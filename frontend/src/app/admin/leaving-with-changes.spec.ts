@@ -123,6 +123,29 @@ describe('leaving the panel page with unsaved changes', () => {
     expect(router.url).toBe('/admin/logowanie');
   });
 
+  it('new post, response lost: saving again sends the same id, so the server does not create a second post', async () => {
+    const post = () => http.expectOne((r) => r.method === 'POST' && r.url === '/api/admin/posts');
+    editor.form.controls.title.setValue('Bal');
+    editor.save();
+    const first = post();
+    expect(first.request.body.id).toMatch(/^[0-9a-f]{24}$/);
+    first.error(new ProgressEvent('error'));
+    editor.form.controls.title.setValue('Bal karnawałowy');
+    editor.save();
+    const second = post();
+    expect(second.request.body.id).toBe(first.request.body.id);
+    expect([first.request.body.attempt, second.request.body.attempt]).toEqual([1, 2]);
+    second.flush({ id: second.request.body.id, version: 2 });
+    await settle();
+    expect(router.url).toBe('/admin/wpisy');
+
+    await harness.navigateByUrl('/admin/wpisy/nowy');
+    const next = harness.fixture.debugElement.query(By.directive(PostEditorPage)).componentInstance as Editor;
+    next.form.controls.title.setValue('Inny');
+    next.save();
+    expect(post().request.body.id).not.toBe(first.request.body.id);
+  });
+
   it('Back pressed while the logout question is open: one question, and Wyloguj works after „Zostań”', async () => {
     editor.form.controls.title.setValue('x');
     let asked = 0;
